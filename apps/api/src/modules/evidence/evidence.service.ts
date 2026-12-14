@@ -686,7 +686,7 @@ export class EvidenceService {
           title: dto.title,
           description: dto.description ?? null,
           sourceUrl: dto.sourceUrl ?? null,
-          storageKey: dto.storageKey ?? null,
+          storageKey: null, // Clients cannot inject arbitrary vault storage keys; only uploadForUser writes files
           fileName: dto.fileName ?? null,
           mimeType: dto.mimeType ?? null,
           fileSize: dto.fileSize ?? null,

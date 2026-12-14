@@ -161,6 +161,39 @@ describe('SafetyIntelligenceService', () => {
       });
     });
 
+    it('persists masked PII in analyses.result snippets without raw sensitive values', async () => {
+      const text =
+        'Send money or I will post your Aadhaar 2345 6789 0123 and email victim.support@example.org everywhere.';
+      (prisma.analysis.findFirst as jest.Mock).mockResolvedValue(null);
+      (prisma.analysis.create as jest.Mock).mockImplementation(
+        async ({ data }) => ({
+          id: analysisId,
+          userId,
+          incidentId: null,
+          evidenceId: null,
+          abuseReportId: null,
+          type: AnalysisType.SAFETY_INTELLIGENCE,
+          summary: data.summary,
+          confidence: data.confidence,
+          result: data.result,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }),
+      );
+
+      const res = await service.analyzeTextForUser(userId, { text });
+
+      const createCall = (prisma.analysis.create as jest.Mock).mock.calls[0][0];
+      const serializedResult = JSON.stringify(createCall.data.result);
+
+      expect(serializedResult).not.toContain('2345 6789 0123');
+      expect(serializedResult).not.toContain('victim.support@example.org');
+      expect(serializedResult).toContain('234***123');
+      expect(serializedResult).toContain('vic***org');
+      expect(res.indicators.some((i) => i.id === 'SPI_GOVT_AADHAAR')).toBe(true);
+      expect(res.indicators.some((i) => i.id === 'SPI_EMAIL_ADDRESS')).toBe(true);
+    });
+
     it('rejects access if incident belongs to another user (IDOR prevention)', async () => {
       (prisma.incident.findUnique as jest.Mock).mockResolvedValue({
         id: incidentId,

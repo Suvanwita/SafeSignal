@@ -21,9 +21,43 @@ async function bootstrap(): Promise<void> {
   const appCfg = configService.getOrThrow<AppConfig>('app');
 
   app.setGlobalPrefix(appCfg.apiPrefix);
+
+  // Security HTTP Headers
+  app.use((_req: unknown, res: { setHeader: (key: string, value: string) => void }, next: () => void) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-XSS-Protection', '0');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // Strict CORS configuration
   app.enableCors({
-    origin: appCfg.corsOrigins,
+    origin: (requestOrigin, callback) => {
+      // Non-browser or server-to-server requests have no origin header
+      if (!requestOrigin) {
+        return callback(null, true);
+      }
+      if (appCfg.corsOrigins.includes(requestOrigin)) {
+        return callback(null, true);
+      }
+      return callback(
+        new Error(`CORS error: origin "${requestOrigin}" is not allowed.`),
+      );
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Origin',
+      'X-Requested-With',
+      'Content-Type',
+      'Accept',
+      'Authorization',
+      'x-request-id',
+    ],
+    exposedHeaders: ['x-request-id', 'Content-Disposition'],
+    maxAge: 3600,
   });
   app.useGlobalPipes(createGlobalValidationPipe());
 

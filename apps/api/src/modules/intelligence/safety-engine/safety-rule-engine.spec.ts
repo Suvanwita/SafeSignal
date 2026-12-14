@@ -169,6 +169,84 @@ describe('SafetyRuleEngine', () => {
 
       expect(result.indicators.some((i) => i.id === 'SPI_PHYSICAL_ADDRESS')).toBe(true);
     });
+
+    it('masks sensitive PII inside indicator snippets including adjacent PII', () => {
+      const text =
+        'Contact me at victim.support@example.org or call +91 9876543210. Your Aadhaar is 2345 6789 0123 and PAN is ABCDE1234F.';
+      const result = SafetyRuleEngine.analyze(text);
+
+      const spiIndicators = result.indicators.filter(
+        (i) => i.category === 'SENSITIVE_INFO',
+      );
+      expect(spiIndicators.length).toBeGreaterThanOrEqual(4);
+
+      for (const ind of spiIndicators) {
+        expect(ind.snippet).toBeDefined();
+        expect(ind.snippet).not.toContain('victim.support@example.org');
+        expect(ind.snippet).not.toContain('9876543210');
+        expect(ind.snippet).not.toContain('2345 6789 0123');
+        expect(ind.snippet).not.toContain('ABCDE1234F');
+      }
+
+      const emailInd = result.indicators.find((i) => i.id === 'SPI_EMAIL_ADDRESS');
+      expect(emailInd?.snippet).toContain('vic***org');
+      expect(emailInd?.snippet).toContain('+91***210');
+
+      const panInd = result.indicators.find((i) => i.id === 'SPI_GOVT_PAN');
+      expect(panInd?.snippet).toContain('ABC***34F');
+      expect(panInd?.snippet).toContain('234***123');
+    });
+
+    it('masks PII in snippets of non-SPI indicators and at snippet boundaries', () => {
+      const text =
+        'Send the cash to 4532 1234 5678 9010 right away or I will kill you at Flat 101, MG Road, 560001!';
+      const result = SafetyRuleEngine.analyze(text);
+
+      expect(result.indicators.length).toBeGreaterThan(0);
+      for (const ind of result.indicators) {
+        if (ind.snippet) {
+          expect(ind.snippet).not.toContain('4532 1234 5678 9010');
+          expect(ind.snippet).not.toContain('5678 9010');
+          expect(ind.snippet).not.toContain('MG Road');
+          expect(ind.snippet).not.toContain('560001');
+        }
+      }
+    });
+
+    it('masks custom sensitive regex matches in snippets and handles empty matches safely', () => {
+      const text = 'Internal token EMP-987654 must not leak in analysis results.';
+      const result = SafetyRuleEngine.analyze(text, {
+        customSensitiveRegexes: [
+          { name: 'Employee Token', pattern: 'EMP-\\d{6}', severity: 'HIGH' },
+          { name: 'Empty Pattern', pattern: '' },
+        ],
+      });
+
+      const customInd = result.indicators.find(
+        (i) => i.id === 'SPI_CUSTOM_EMPLOYEE_TOKEN',
+      );
+      expect(customInd).toBeDefined();
+      expect(customInd?.matchedTerms).toEqual(['***']);
+      expect(customInd?.snippet).not.toContain('EMP-987654');
+      expect(customInd?.snippet).toContain('***');
+    });
+
+    it('masks PII inside repeated activity duplicate sentences and snippets', () => {
+      const text =
+        'Call me at +91 9876543210 right now. Call me at +91 9876543210 right now.';
+      const result = SafetyRuleEngine.analyze(text);
+
+      const repeated = result.indicators.find(
+        (i) => i.id === 'ACTIVITY_REPEATED_SUSPICIOUS',
+      );
+      expect(repeated).toBeDefined();
+      expect(repeated?.snippet).not.toContain('9876543210');
+      expect(repeated?.snippet).toContain('+91***210');
+      expect(repeated?.matchedTerms.join(' ')).not.toContain('9876543210');
+      expect(
+        result.metrics.repeatedActivity.duplicateSentences.join(' '),
+      ).not.toContain('9876543210');
+    });
   });
 
   describe('Repeated Suspicious Activity Analysis', () => {

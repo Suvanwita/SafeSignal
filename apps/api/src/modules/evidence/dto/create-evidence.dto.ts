@@ -59,12 +59,6 @@ export class CreateEvidenceDto {
   @MaxLength(2048, { message: 'Source URL must not exceed 2048 characters' })
   sourceUrl?: string;
 
-  @ApiPropertyOptional({ example: 'evidence/uploads/dm-capture.png' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  storageKey?: string;
-
   @ApiPropertyOptional({ example: 'dm-capture.png' })
   @IsOptional()
   @Transform(({ value }: { value: unknown }) => {

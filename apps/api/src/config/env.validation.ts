@@ -30,5 +30,37 @@ export function validateEnv(
     parseDurationToSeconds(jwtExpiresIn);
   }
 
+  const rawEncKey = (validated.EVIDENCE_ENCRYPTION_KEY ??
+    validated.ENCRYPTION_KEY) as string | undefined;
+  if (
+    !rawEncKey ||
+    typeof rawEncKey !== 'string' ||
+    rawEncKey.trim().length === 0
+  ) {
+    throw new Error(
+      'EVIDENCE_ENCRYPTION_KEY environment variable is required and must not be empty. Encryption keys must never be hardcoded.',
+    );
+  }
+
+  const trimmedEncKey = rawEncKey.trim();
+  const isHex =
+    trimmedEncKey.length === 64 && /^[0-9a-fA-F]{64}$/.test(trimmedEncKey);
+  const isBase64 =
+    trimmedEncKey.length === 44 &&
+    /^[A-Za-z0-9+/]{43}=$/.test(trimmedEncKey);
+
+  if (!isHex && !isBase64) {
+    throw new Error(
+      `EVIDENCE_ENCRYPTION_KEY must be exactly 32 bytes (256 bits). Provide a 64-character hex string or 44-character base64 string.`,
+    );
+  }
+
+  const corsOrigin = validated.CORS_ORIGIN;
+  if (typeof corsOrigin === 'string' && corsOrigin.trim() === '*') {
+    throw new Error(
+      'Insecure CORS configuration: CORS_ORIGIN cannot be wildcard "*" when credentials are true.',
+    );
+  }
+
   return validated;
 }

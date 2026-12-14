@@ -24,6 +24,28 @@ const STATUS_CODE_MAP: Record<number, string> = {
   [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
 };
 
+function sanitizeErrorMessage(msg: string): string {
+  if (!msg) return msg;
+  // Redact full server filesystem paths and potential connection strings
+  return msg
+    .replace(/(?:\/[a-zA-Z0-9_\-.]+){2,}/g, (match) => {
+      if (
+        match.includes('/home') ||
+        match.includes('/storage') ||
+        match.includes('/etc') ||
+        match.includes('/var') ||
+        match.includes('/tmp') ||
+        match.includes('/usr') ||
+        match.includes('/root')
+      ) {
+        return '[REDACTED_PATH]';
+      }
+      return match;
+    })
+    .replace(/[a-zA-Z]:\\[a-zA-Z0-9_\\.-]+/g, '[REDACTED_PATH]')
+    .replace(/postgresql:\/\/[^@\s]+@/g, 'postgresql://[REDACTED]@');
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   constructor(private readonly logger: AppLoggerService) {}
@@ -78,11 +100,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const statusCode = exception.getStatus();
       const rawResponse = exception.getResponse();
 
+      // Mask all internal server errors (500+) to prevent leaking system internals, paths, or credentials
+      if (statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
+        return {
+          statusCode,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'An internal server error occurred',
+        };
+      }
+
       if (typeof rawResponse === 'string') {
         return {
           statusCode,
           code: STATUS_CODE_MAP[statusCode] ?? 'HTTP_EXCEPTION',
-          message: rawResponse,
+          message: sanitizeErrorMessage(rawResponse),
         };
       }
 
@@ -101,7 +132,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
             typeof payload.code === 'string'
               ? payload.code
               : (STATUS_CODE_MAP[statusCode] ?? 'HTTP_EXCEPTION'),
-          message,
+          message: sanitizeErrorMessage(message),
           details: payload.details,
         };
       }

@@ -7,6 +7,7 @@ import {
   type KeywordRule,
 } from './safety-dictionaries';
 import {
+  type CustomSensitiveRegex,
   SAFETY_INTELLIGENCE_DISCLAIMER,
   type IndicatorCategory,
   type RepeatedActivityMetrics,
@@ -16,6 +17,175 @@ import {
   type SafetyIndicator,
   type SafetyRiskLevel,
 } from './safety-rule-engine.types';
+
+interface RegexMatch {
+  value: string;
+  start: number;
+  end: number;
+}
+
+interface SensitiveSpan {
+  start: number;
+  end: number;
+  fullMaskOnly: boolean;
+}
+
+interface MaskedReplacement {
+  origStart: number;
+  origEnd: number;
+  maskedStart: number;
+  maskedEnd: number;
+}
+
+interface MaskedTextContext {
+  sourceText: string;
+  maskedText: string;
+  replacements: MaskedReplacement[];
+}
+
+function maskSensitiveValue(value: string): string {
+  return value.length > 6 ? `${value.slice(0, 3)}***${value.slice(-3)}` : '***';
+}
+
+function findRegexMatches(text: string, regex: RegExp): RegexMatch[] {
+  const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+  const rx = new RegExp(regex.source, flags);
+  const matches: RegexMatch[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = rx.exec(text)) !== null) {
+    if (match[0].length === 0) {
+      rx.lastIndex++;
+      continue;
+    }
+
+    const trimmed = match[0].trim();
+    if (trimmed.length === 0) continue;
+
+    const leadingWs = match[0].length - match[0].trimStart().length;
+    const start = match.index + leadingWs;
+    matches.push({
+      value: trimmed,
+      start,
+      end: start + trimmed.length,
+    });
+  }
+
+  return matches;
+}
+
+function buildMaskedTextContext(
+  text: string,
+  customSensitiveRegexes?: CustomSensitiveRegex[],
+): MaskedTextContext {
+  const spans: SensitiveSpan[] = [];
+
+  for (const pattern of SENSITIVE_INFO_PATTERNS) {
+    for (const m of findRegexMatches(text, pattern.regex)) {
+      spans.push({ start: m.start, end: m.end, fullMaskOnly: false });
+    }
+  }
+
+  if (customSensitiveRegexes) {
+    for (const customRegex of customSensitiveRegexes) {
+      try {
+        const rx = new RegExp(customRegex.pattern, 'gi');
+        for (const m of findRegexMatches(text, rx)) {
+          spans.push({ start: m.start, end: m.end, fullMaskOnly: true });
+        }
+      } catch {
+        // ignore invalid custom regex pattern
+      }
+    }
+  }
+
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+
+  const merged: SensitiveSpan[] = [];
+  for (const span of spans) {
+    const prev = merged[merged.length - 1];
+    if (prev && span.start < prev.end) {
+      prev.end = Math.max(prev.end, span.end);
+      prev.fullMaskOnly = prev.fullMaskOnly || span.fullMaskOnly;
+    } else {
+      merged.push({ ...span });
+    }
+  }
+
+  let maskedText = '';
+  let cursor = 0;
+  const replacements: MaskedReplacement[] = [];
+
+  for (const span of merged) {
+    maskedText += text.slice(cursor, span.start);
+    const originalSlice = text.slice(span.start, span.end);
+    const replacement = span.fullMaskOnly
+      ? '***'
+      : maskSensitiveValue(originalSlice);
+    const maskedStart = maskedText.length;
+    maskedText += replacement;
+    replacements.push({
+      origStart: span.start,
+      origEnd: span.end,
+      maskedStart,
+      maskedEnd: maskedText.length,
+    });
+    cursor = span.end;
+  }
+  maskedText += text.slice(cursor);
+
+  return {
+    sourceText: text,
+    maskedText,
+    replacements,
+  };
+}
+
+function mapStartToMasked(
+  origIdx: number,
+  replacements: MaskedReplacement[],
+): number {
+  let prev: MaskedReplacement | undefined;
+  for (const r of replacements) {
+    if (r.origStart <= origIdx) {
+      prev = r;
+    } else {
+      break;
+    }
+  }
+
+  if (!prev) return origIdx;
+  if (origIdx < prev.origEnd) return prev.maskedStart;
+  return prev.maskedEnd + (origIdx - prev.origEnd);
+}
+
+function mapEndToMasked(
+  origIdx: number,
+  replacements: MaskedReplacement[],
+): number {
+  let prev: MaskedReplacement | undefined;
+  for (const r of replacements) {
+    if (r.origStart < origIdx) {
+      prev = r;
+    } else {
+      break;
+    }
+  }
+
+  if (!prev) return origIdx;
+  if (origIdx <= prev.origEnd) return prev.maskedEnd;
+  return prev.maskedEnd + (origIdx - prev.origEnd);
+}
+
+function maskRangeInText(
+  context: MaskedTextContext,
+  origStart: number,
+  origEnd: number,
+): string {
+  const maskedStart = mapStartToMasked(origStart, context.replacements);
+  const maskedEnd = mapEndToMasked(origEnd, context.replacements);
+  return context.maskedText.slice(maskedStart, maskedEnd);
+}
 
 function normalizeForSearch(text: string): string {
   let normalized = text.toLowerCase();
@@ -42,29 +212,52 @@ function normalizeForSearch(text: string): string {
   return normalized;
 }
 
+function sliceSnippetFromMasked(
+  maskedText: string,
+  maskedStart: number,
+  maskedEnd: number,
+): string {
+  const start = Math.max(0, maskedStart - 30);
+  const end = Math.min(maskedText.length, maskedEnd + 50);
+  const prefix = start > 0 ? '...' : '';
+  const suffix = end < maskedText.length ? '...' : '';
+
+  return `${prefix}${maskedText.slice(start, end).trim()}${suffix}`;
+}
+
 function extractSnippet(
-  source: string,
+  context: MaskedTextContext,
   matchedTerm: string,
+  matchBounds?: { start: number; end: number },
   maxLength = 120,
 ): string {
-  const lowerSource = source.toLowerCase();
+  if (matchBounds) {
+    const maskedStart = mapStartToMasked(
+      matchBounds.start,
+      context.replacements,
+    );
+    const maskedEnd = mapEndToMasked(matchBounds.end, context.replacements);
+    return sliceSnippetFromMasked(context.maskedText, maskedStart, maskedEnd);
+  }
+
+  const lowerSource = context.sourceText.toLowerCase();
   const lowerTerm = matchedTerm.toLowerCase();
   const idx = lowerSource.indexOf(lowerTerm);
 
   if (idx === -1) {
-    return source.slice(0, maxLength);
+    return context.maskedText.slice(0, maxLength);
   }
 
-  const start = Math.max(0, idx - 30);
-  const end = Math.min(source.length, idx + matchedTerm.length + 50);
-  const prefix = start > 0 ? '...' : '';
-  const suffix = end < source.length ? '...' : '';
-
-  return `${prefix}${source.slice(start, end).trim()}${suffix}`;
+  const maskedStart = mapStartToMasked(idx, context.replacements);
+  const maskedEnd = mapEndToMasked(
+    idx + matchedTerm.length,
+    context.replacements,
+  );
+  return sliceSnippetFromMasked(context.maskedText, maskedStart, maskedEnd);
 }
 
 function evaluateKeywordRules(
-  text: string,
+  maskedContext: MaskedTextContext,
   normalizedText: string,
   rules: KeywordRule[],
 ): SafetyIndicator[] {
@@ -105,7 +298,7 @@ function evaluateKeywordRules(
         matchedPhrases.push(phrase);
         occurrences += count;
         if (!firstSnippet) {
-          firstSnippet = extractSnippet(text, phrase);
+          firstSnippet = extractSnippet(maskedContext, phrase);
         }
       }
     }
@@ -127,34 +320,34 @@ function evaluateKeywordRules(
   return indicators;
 }
 
-function evaluateSensitiveInfo(text: string): SafetyIndicator[] {
+function evaluateSensitiveInfo(
+  text: string,
+  maskedContext: MaskedTextContext,
+): SafetyIndicator[] {
   const indicators: SafetyIndicator[] = [];
 
   for (const pattern of SENSITIVE_INFO_PATTERNS) {
-    // Reset regex state
-    pattern.regex.lastIndex = 0;
-    const matches: string[] = [];
-    let match: RegExpExecArray | null;
-
-    while ((match = pattern.regex.exec(text)) !== null) {
-      const matchedStr = match[0].trim();
-      if (matchedStr.length > 0 && !matches.includes(matchedStr)) {
-        matches.push(matchedStr);
+    const rawMatches = findRegexMatches(text, pattern.regex);
+    if (rawMatches.length > 0) {
+      const uniqueValues: string[] = [];
+      for (const m of rawMatches) {
+        if (!uniqueValues.includes(m.value)) {
+          uniqueValues.push(m.value);
+        }
       }
-    }
-
-    if (matches.length > 0) {
+      const first = rawMatches[0];
       indicators.push({
         id: pattern.id,
         category: pattern.category,
         severity: pattern.severity,
         title: pattern.title,
         explanation: pattern.explanation,
-        matchedTerms: matches.map((m) =>
-          m.length > 6 ? `${m.slice(0, 3)}***${m.slice(-3)}` : '***',
-        ),
-        occurrences: matches.length,
-        snippet: extractSnippet(text, matches[0]),
+        matchedTerms: uniqueValues.map((m) => maskSensitiveValue(m)),
+        occurrences: uniqueValues.length,
+        snippet: extractSnippet(maskedContext, first.value, {
+          start: first.start,
+          end: first.end,
+        }),
       });
     }
   }
@@ -164,6 +357,7 @@ function evaluateSensitiveInfo(text: string): SafetyIndicator[] {
 
 function analyzeRepeatedActivity(
   text: string,
+  maskedContext: MaskedTextContext,
   options?: SafetyEngineOptions,
 ): {
   metrics: RepeatedActivityMetrics;
@@ -210,9 +404,16 @@ function analyzeRepeatedActivity(
         incidentContext.highSeverityReportsCount >= 1),
   );
 
+  const lowerText = text.toLowerCase();
+  const maskedDuplicateSentences = duplicateSentences.map((sent) => {
+    const idx = lowerText.indexOf(sent);
+    if (idx === -1) return sent;
+    return maskRangeInText(maskedContext, idx, idx + sent.length).toLowerCase();
+  });
+
   const metrics: RepeatedActivityMetrics = {
     repeatedPhrasesCount: totalRepeatedCount,
-    duplicateSentences: duplicateSentences.slice(0, 5),
+    duplicateSentences: maskedDuplicateSentences.slice(0, 5),
     highCapsRatio,
     capsRatio: Number(capsRatio.toFixed(2)),
     punctuationAggression,
@@ -255,14 +456,14 @@ function analyzeRepeatedActivity(
       severity: isHigh ? 'HIGH' : 'MEDIUM',
       title: 'Repeated Suspicious or Aggressive Activity Pattern',
       explanation: reasons.join(' '),
-      matchedTerms: duplicateSentences.slice(0, 3),
+      matchedTerms: maskedDuplicateSentences.slice(0, 3),
       occurrences: Math.max(
         totalRepeatedCount,
         duplicateSentences.length,
         incidentReportCount ?? 1,
       ),
       snippet: duplicateSentences[0]
-        ? extractSnippet(text, duplicateSentences[0])
+        ? extractSnippet(maskedContext, duplicateSentences[0])
         : undefined,
     };
   }
@@ -277,6 +478,10 @@ export class SafetyRuleEngine {
   ): SafetyAnalysisResult {
     const text = rawText || '';
     const normalizedText = normalizeForSearch(text);
+    const maskedContext = buildMaskedTextContext(
+      text,
+      options?.customSensitiveRegexes,
+    );
     const wordCount = text.trim() ? text.trim().split(/\s+/).length : 0;
 
     // Combine default rules with any custom keywords
@@ -324,36 +529,43 @@ export class SafetyRuleEngine {
 
     // Threats
     indicators.push(
-      ...evaluateKeywordRules(text, normalizedText, threatRules),
+      ...evaluateKeywordRules(maskedContext, normalizedText, threatRules),
     );
 
     // Abusive language
-    indicators.push(...evaluateKeywordRules(text, normalizedText, abuseRules));
+    indicators.push(
+      ...evaluateKeywordRules(maskedContext, normalizedText, abuseRules),
+    );
 
     // Harassment
     indicators.push(
-      ...evaluateKeywordRules(text, normalizedText, harassmentRules),
+      ...evaluateKeywordRules(maskedContext, normalizedText, harassmentRules),
     );
 
     // Sensitive Personal Information
-    indicators.push(...evaluateSensitiveInfo(text));
+    indicators.push(...evaluateSensitiveInfo(text, maskedContext));
 
     // Custom Sensitive Regexes
     if (options?.customSensitiveRegexes) {
       for (const customRegex of options.customSensitiveRegexes) {
         try {
           const rx = new RegExp(customRegex.pattern, 'gi');
-          const matches = text.match(rx);
-          if (matches && matches.length > 0) {
+          const rawMatches = findRegexMatches(text, rx);
+
+          if (rawMatches.length > 0) {
+            const first = rawMatches[0];
             indicators.push({
               id: `SPI_CUSTOM_${customRegex.name.toUpperCase().replace(/\s+/g, '_')}`,
               category: 'SENSITIVE_INFO',
               severity: customRegex.severity ?? 'MEDIUM',
               title: `Custom Sensitive Information: ${customRegex.name}`,
               explanation: `Matched custom sensitive pattern for "${customRegex.name}".`,
-              matchedTerms: matches.slice(0, 3).map((m) => '***'),
-              occurrences: matches.length,
-              snippet: extractSnippet(text, matches[0]),
+              matchedTerms: rawMatches.slice(0, 3).map(() => '***'),
+              occurrences: rawMatches.length,
+              snippet: extractSnippet(maskedContext, first.value, {
+                start: first.start,
+                end: first.end,
+              }),
             });
           }
         } catch {
@@ -364,7 +576,7 @@ export class SafetyRuleEngine {
 
     // Repeated Activity
     const { metrics, indicator: repeatedActivityIndicator } =
-      analyzeRepeatedActivity(text, options);
+      analyzeRepeatedActivity(text, maskedContext, options);
     if (repeatedActivityIndicator) {
       indicators.push(repeatedActivityIndicator);
     }

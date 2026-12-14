@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   UnauthorizedException,
@@ -37,6 +38,8 @@ export class AuthService {
     metadata?: SessionMetadata,
   ): Promise<AuthResponseDto> {
     const normalizedEmail = dto.email.trim().toLowerCase();
+    this.validatePasswordStrength(dto.password, normalizedEmail);
+
     const existing = await this.usersService.findForAuthByEmail(normalizedEmail);
 
     if (existing) {
@@ -227,6 +230,42 @@ export class AuthService {
       expiresIn: authCfg.jwtExpiresInSeconds,
       user,
     };
+  }
+
+  private validatePasswordStrength(password: string, email: string): void {
+    const lower = password.toLowerCase();
+    const commonWeak = [
+      'password123',
+      'password1234',
+      'admin12345',
+      'administrator1',
+      'qwerty12345',
+      'welcome1234',
+      '12345678aa',
+      'pass123456',
+      'changeme123',
+      'letmein1234',
+    ];
+
+    if (commonWeak.includes(lower)) {
+      throw new BadRequestException({
+        code: 'WEAK_PASSWORD',
+        message:
+          'Password is too common or easily guessable. Please choose a stronger password.',
+      });
+    }
+
+    const emailPrefix = email.split('@')[0]?.toLowerCase();
+    if (
+      emailPrefix &&
+      emailPrefix.length >= 4 &&
+      lower.includes(emailPrefix)
+    ) {
+      throw new BadRequestException({
+        code: 'WEAK_PASSWORD',
+        message: 'Password cannot contain parts of your email address.',
+      });
+    }
   }
 
   private getDummyPasswordHash(): Promise<string> {
