@@ -1,0 +1,28 @@
+# Web & API framework
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.5.0,<3.0.0
+python-multipart>=0.0.12,<1.0.0
+
+# Core numerical & ML stack (NumPy < 2.0.0 for PaddlePaddle/OpenCV ABI compatibility)
+numpy>=1.26.4,<2.0.0
+scikit-learn>=1.5.0,<1.7.0
+torch>=2.4.0,<2.7.0
+transformers>=4.45.0,<4.50.0
+sentence-transformers>=3.1.0,<4.0.0
+
+# PII detection & anonymization (Presidio + spaCy)
+presidio-analyzer>=2.2.355,<3.0.0
+presidio-anonymizer>=2.2.355,<3.0.0
+spacy>=3.7.5,<3.9.0
+
+# OCR & image processing
+paddlepaddle>=2.6.2,<3.0.0
+paddleocr>=2.8.1,<2.10.0
+opencv-python-headless>=4.10.0,<4.12.0
+Pillow>=10.4.0,<12.0.0
+
+# Testing
+pytest>=8.3.0,<9.0.0
+httpx>=0.27.0,<1.0.0

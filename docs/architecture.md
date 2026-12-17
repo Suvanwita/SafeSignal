@@ -8,6 +8,7 @@ SafeSignal is organized as a TypeScript monorepo containing a Next.js frontend, 
 
 - `client`: Next.js frontend (App Router, React, TypeScript, Tailwind CSS)
 - `server`: NestJS backend service (TypeScript)
+- `services/ai-engine`: Independent Python FastAPI AI/ML inference service (PyTorch CPU, Transformers, Sentence Transformers, Scikit-learn, PaddleOCR, Presidio, OpenCV, Pillow)
 - `prisma`: Shared PostgreSQL schema and database migrations
 - `storage`: Private local file storage directory (contents ignored by Git)
 - `docs`: Project documentation

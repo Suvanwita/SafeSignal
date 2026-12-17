@@ -1,0 +1,27 @@
+services:
+  ai-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: safesignal-ai-engine
+    restart: unless-stopped
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    environment:
+      AI_DEVICE: ${AI_DEVICE:-cpu}
+      AI_TORCH_NUM_THREADS: ${AI_TORCH_NUM_THREADS:-4}
+      AI_ENABLE_EAGER_LOAD: ${AI_ENABLE_EAGER_LOAD:-true}
+      AI_ALLOW_DEGRADED_STARTUP: ${AI_ALLOW_DEGRADED_STARTUP:-true}
+      AI_LOCAL_FILES_ONLY: ${AI_LOCAL_FILES_ONLY:-false}
+      AI_MODEL_CACHE_DIR: /app/model_cache
+    volumes:
+      - ai_model_cache:/app/model_cache
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  ai_model_cache:

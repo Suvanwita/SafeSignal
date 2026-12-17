@@ -30,6 +30,13 @@ yarn-error.log*
 # Testing & coverage
 coverage/
 .nyc_output/
+.pytest_cache/
+
+# Python AI Engine
+__pycache__/
+*.pyc
+.venv/
+services/ai-engine/model_cache/
 
 # OS & editor files
 .DS_Store

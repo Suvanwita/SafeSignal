@@ -10,6 +10,8 @@ This repository is organized as a TypeScript monorepo with a Next.js frontend, a
 SafeSignal/
 ├── server/             # NestJS backend API (TypeScript)
 ├── client/             # Next.js frontend (App Router, React, TypeScript, Tailwind CSS)
+├── services/
+│   └── ai-engine/      # Python FastAPI AI/ML inference service (CPU-default)
 ├── docs/               # Project documentation
 ├── prisma/             # Shared Prisma schema and migrations
 ├── storage/            # Private local file storage (contents gitignored)

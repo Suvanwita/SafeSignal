@@ -1,0 +1,50 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings with CPU inference configured as the default."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="AI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    service_name: str = "safesignal-ai-engine"
+    service_version: str = "0.1.0"
+    environment: Literal["development", "staging", "production", "test"] = "development"
+    host: str = "0.0.0.0"
+    port: int = Field(default=8000, ge=1, le=65535)
+    log_level: str = "INFO"
+
+    # CPU-first inference configuration
+    device: Literal["cpu", "auto", "cuda"] = "cpu"
+    torch_num_threads: int = Field(default=4, ge=1, le=64)
+    enable_eager_load: bool = True
+    allow_degraded_startup: bool = True
+    local_files_only: bool = False
+    model_cache_dir: str = "./model_cache"
+
+    # Pretrained model identifiers (Apache-2.0 / MIT compatible open-source models)
+    abuse_model_id: str = "unitary/toxic-bert"
+    threat_model_id: str = "facebook/bart-large-mnli"
+    embedding_model_id: str = "sentence-transformers/all-MiniLM-L6-v2"
+    spacy_model_name: str = "en_core_web_sm"
+    ocr_lang: str = "en"
+
+    # Request & safety guardrails
+    max_text_length: int = Field(default=20_000, ge=100, le=200_000)
+    max_image_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
+    max_image_pixels: int = Field(default=25_000_000, ge=100_000)
+    cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached settings instance."""
+    return Settings()
