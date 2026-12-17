@@ -39,6 +39,19 @@ class Settings(BaseSettings):
 
     # Request & safety guardrails
     max_text_length: int = Field(default=20_000, ge=100, le=200_000)
+    abuse_hard_max_chars: int = Field(default=100_000, ge=1_000, le=500_000)
+    abuse_max_chunks: int = Field(default=16, ge=1, le=64)
+    abuse_default_threshold: float = Field(default=0.5, ge=0.05, le=0.95)
+    abuse_indicator_thresholds: dict[str, float] = Field(
+        default_factory=lambda: {
+            "toxic_language": 0.5,
+            "insults": 0.5,
+            "harassment": 0.6,
+            "threat_related_language": 0.5,
+            "identity_based_abuse": 0.5,
+            "severe_toxicity": 0.45,
+        }
+    )
     max_image_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
     max_image_pixels: int = Field(default=25_000_000, ge=100_000)
     cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])

@@ -15,6 +15,17 @@ All models configured by default in `services/ai-engine` are open-source and sup
 > [!NOTE]
 > Review upstream model cards before redistributing weights or deploying in regulated environments. All default models above permit commercial and open-source usage under Apache-2.0 or MIT terms.
 
+## Abuse Classification Model Card Notes (`unitary/toxic-bert`)
+
+- **Model**: `unitary/toxic-bert` (BERT-base uncased fine-tuned on the Jigsaw Toxic Comment Classification Challenge dataset).
+- **License**: **Apache-2.0**.
+- **Outputs**: Multi-label probabilities across `toxic`, `severe_toxic`, `obscene`, `threat`, `insult`, and `identity_hate`.
+- **Intended Use**: Assisting human moderators/reviewers by flagging potentially toxic text for triage and research—**not** for automated disciplinary action, guilt determination, or legal adjudication.
+- **Documented Limitations**:
+  - **Tone & intent blindness**: Profanity, self-deprecating remarks, quoted statements, or benign sarcasm can trigger toxicity scores regardless of intent.
+  - **Unintended demographic bias**: Training corpora can exhibit elevated false-positive sensitivity toward identity terms and vulnerable groups.
+  - **Non-equivalence to harassment**: `unitary/toxic-bert` measures linguistic toxicity indicators, not contextual harassment or legal fault. SafeSignal isolates `Harassment` from `Toxic language` and flags indicators strictly for human review.
+
 ## Download & Caching Behavior
 
 1. **Startup Preloading (`AI_ENABLE_EAGER_LOAD=true`)**:

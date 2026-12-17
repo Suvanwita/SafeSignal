@@ -7,7 +7,7 @@ Stateless Python FastAPI service providing local CPU-default AI/ML inference for
 | Module | Endpoint(s) | Underlying Stack |
 | --- | --- | --- |
 | Health & Models | `GET /health`, `GET /ready`, `GET /models/status` | FastAPI lifespan + `ModelRegistry` |
-| Abuse Detection | `POST /api/v1/abuse/detect` | `transformers` (`unitary/toxic-bert`) + `scikit-learn` fallback |
+| Abuse Detection | `POST /analyze/abuse`, `POST /api/v1/abuse/detect` | `transformers` (`unitary/toxic-bert`) + `scikit-learn` fallback |
 | Threat Detection | `POST /api/v1/threat/detect` | `transformers` (`facebook/bart-large-mnli` zero-shot) + threat heuristics |
 | Profile Similarity | `POST /api/v1/similarity/profile` | `sentence-transformers` (`all-MiniLM-L6-v2`) + `scikit-learn` cosine + homoglyph/Levenshtein |
 | PII Detection & Redaction | `POST /api/v1/pii/detect`, `POST /api/v1/pii/redact` | Microsoft Presidio (`AnalyzerEngine`, `AnonymizerEngine`) + Indian phone/PIN recognizers |

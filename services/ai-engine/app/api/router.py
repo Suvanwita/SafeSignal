@@ -4,6 +4,7 @@ from app.api.routes import abuse, health, incident, ocr, pii, similarity, threat
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(abuse.analyze_router)
 api_router.include_router(abuse.router)
 api_router.include_router(threat.router)
 api_router.include_router(similarity.router)
