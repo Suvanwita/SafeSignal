@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     )
     max_image_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
     max_image_pixels: int = Field(default=25_000_000, ge=100_000)
+    max_document_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
+    max_pdf_pages: int = Field(default=50, ge=1, le=200)
+    max_extracted_text_chars: int = Field(default=200_000, ge=1_000, le=1_000_000)
     cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
 

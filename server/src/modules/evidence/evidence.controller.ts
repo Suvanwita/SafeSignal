@@ -41,6 +41,7 @@ import {
   formatContentDispositionAttachment,
 } from '../../common';
 import { AuthService } from '../auth/auth.service';
+import { AnalyzeEvidenceContentDto } from './dto/analyze-evidence.dto';
 import { CreateEvidenceDto } from './dto/create-evidence.dto';
 import { DownloadTokenResponseDto } from './dto/download-token-response.dto';
 import { EvidenceAuditLogResponseDto } from './dto/evidence-audit-log-response.dto';
@@ -287,6 +288,32 @@ export class EvidenceController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<VerifyEvidenceResponseDto> {
     return this.evidenceService.verifyIntegrityForUser(userId, id);
+  }
+
+  @Post(':id/analyze')
+  @Throttle({ default: { limit: 25, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Analyze image or document evidence via OCR/document parser without modifying original vault file',
+    description:
+      'Decrypts vault evidence in-memory read-only and extracts untrusted text, text regions, and processing metadata via the AI Engine /analyze/ocr service (with safe local fallback). Never modifies the original encrypted file.',
+  })
+  @ApiOkResponse({
+    description:
+      'Untrusted extracted text, text regions, and processing metadata with originalFileModified=false',
+  })
+  @ApiUnauthorizedResponse({ description: 'Authentication required' })
+  @ApiForbiddenResponse({ description: 'Ownership check failed' })
+  @ApiNotFoundResponse({
+    description: 'Evidence record or vault file not found',
+  })
+  analyzeContent(
+    @CurrentUser('id') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnalyzeEvidenceContentDto,
+  ): Promise<unknown> {
+    return this.evidenceService.analyzeContentForUser(userId, id, dto);
   }
 
   @Patch(':id')

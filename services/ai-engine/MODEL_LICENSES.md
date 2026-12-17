@@ -11,6 +11,7 @@ All models configured by default in `services/ai-engine` are open-source and sup
 | Profile Similarity | `sentence-transformers/all-MiniLM-L6-v2` | Hugging Face (`sentence-transformers`) | **Apache-2.0** | ~90 MB |
 | PII Detection | Microsoft Presidio + `en_core_web_sm` | `presidio-analyzer` + spaCy | **MIT** | ~15 MB |
 | OCR Extraction | PaddleOCR (`en` PP-OCRv4 mobile/server) | `paddleocr` / PaddlePaddle | **Apache-2.0** | ~15–20 MB (auto-fetched on init) |
+| Document Parsing | `pypdf` + stdlib ZIP/XML DOCX & UTF-8 text parsers | PyPI (`pypdf`) / Python stdlib | **BSD-3-Clause** | < 1 MB (lightweight pure-Python) |
 
 > [!NOTE]
 > Review upstream model cards before redistributing weights or deploying in regulated environments. All default models above permit commercial and open-source usage under Apache-2.0 or MIT terms.

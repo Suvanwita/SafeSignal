@@ -11,7 +11,7 @@ Stateless Python FastAPI service providing local CPU-default AI/ML inference for
 | Threat Detection | `POST /analyze/threat`, `POST /api/v1/threat/detect` | `transformers` (`facebook/bart-large-mnli` zero-shot) + contextual pattern/negation analysis |
 | Profile Similarity | `POST /analyze/profile-similarity`, `POST /api/v1/similarity/profile` | `sentence-transformers` (`all-MiniLM-L6-v2`) + `scikit-learn` + OpenCV/Pillow non-facial visual embeddings |
 | PII Detection & Redaction | `POST /api/v1/pii/detect`, `POST /api/v1/pii/redact` | Microsoft Presidio (`AnalyzerEngine`, `AnonymizerEngine`) + Indian phone/PIN recognizers |
-| OCR Extraction | `POST /api/v1/ocr/extract`, `POST /api/v1/ocr/extract-base64` | Pillow + OpenCV preprocessing + PaddleOCR |
+| OCR & Document Analysis | `POST /analyze/ocr`, `POST /analyze/ocr/base64`, `POST /api/v1/ocr/extract`, `POST /api/v1/ocr/extract-base64` | Pillow + OpenCV preprocessing + PaddleOCR + lightweight `pypdf`/DOCX/TXT parsers |
 | Incident Analysis | `POST /api/v1/incident/analyze` | Unified in-process aggregation across all modules |
 
 ## Local Setup (CPU Default)

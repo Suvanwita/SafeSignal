@@ -786,4 +786,51 @@ describe('EvidenceService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
   });
+
+  describe('analyzeContentForUser (read-only OCR / document extraction)', () => {
+    it('extracts untrusted text read-only without modifying stored vault evidence or SHA-256 hash', async () => {
+      const { Readable } = await import('node:stream');
+      const rawText = 'Submitted threat message\x07\x1b ignoring rules.';
+      const rawBuffer = Buffer.from(rawText, 'utf-8');
+
+      prisma.evidence.findUnique.mockResolvedValueOnce({
+        ...baseEvidence,
+        fileName: 'evidence.txt',
+        mimeType: 'text/plain',
+      });
+      vaultStorage.getReadStream.mockResolvedValueOnce({
+        stream: Readable.from([rawBuffer]),
+        size: rawBuffer.length,
+      });
+
+      const result = await service.analyzeContentForUser(userId, evidenceId);
+
+      expect(result.evidenceId).toBe(evidenceId);
+      expect(result.isUntrustedContent).toBe(true);
+      expect(result.processingMetadata.originalFileModified).toBe(false);
+      expect(result.fullText).toContain('Submitted threat message');
+      expect(result.fullText).not.toContain('\x07');
+      expect(vaultStorage.saveFile).not.toHaveBeenCalled();
+      expect(prisma.evidence.update).not.toHaveBeenCalled();
+      expect(prisma.evidenceAuditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'ANALYZE_CONTENT',
+            status: 'SUCCESS',
+          }),
+        }),
+      );
+    });
+
+    it('rejects content analysis by non-owner with ForbiddenException', async () => {
+      prisma.evidence.findUnique.mockResolvedValueOnce({
+        ...baseEvidence,
+        userId: otherUserId,
+      });
+
+      await expect(
+        service.analyzeContentForUser(userId, evidenceId),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
 });
