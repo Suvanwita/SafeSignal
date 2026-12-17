@@ -8,6 +8,7 @@ export interface AppConfig {
   storagePath: string;
   swaggerEnabled: boolean;
   evidenceEncryptionKey: string;
+  aiEngineUrl: string;
 }
 
 export default registerAs(
@@ -15,6 +16,13 @@ export default registerAs(
   (): AppConfig => {
     const nodeEnv = process.env.NODE_ENV ?? 'development';
     const isProduction = nodeEnv === 'production';
+    const rawAiEngineUrl = (process.env.AI_ENGINE_URL ?? '').trim().replace(/\/+$/, '');
+    const defaultAiEngineUrl =
+      rawAiEngineUrl.length > 0
+        ? rawAiEngineUrl
+        : nodeEnv === 'test'
+          ? ''
+          : 'http://127.0.0.1:8000';
 
     return {
       nodeEnv,
@@ -29,6 +37,7 @@ export default registerAs(
         ? process.env.SWAGGER_ENABLED === 'true'
         : (process.env.SWAGGER_ENABLED ?? 'true') !== 'false',
       evidenceEncryptionKey: process.env.EVIDENCE_ENCRYPTION_KEY ?? '',
+      aiEngineUrl: defaultAiEngineUrl,
     };
   },
 );

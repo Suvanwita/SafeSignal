@@ -96,5 +96,18 @@ export function validateEnv(
     }
   }
 
+  const aiEngineUrl = validated.AI_ENGINE_URL;
+  if (typeof aiEngineUrl === 'string' && aiEngineUrl.trim().length > 0) {
+    let parsedAiUrl: URL;
+    try {
+      parsedAiUrl = new URL(aiEngineUrl.trim());
+    } catch {
+      throw new Error(`Invalid AI_ENGINE_URL value: "${aiEngineUrl}"`);
+    }
+    if (parsedAiUrl.protocol !== 'http:' && parsedAiUrl.protocol !== 'https:') {
+      throw new Error('AI_ENGINE_URL must use http:// or https://');
+    }
+  }
+
   return validated;
 }

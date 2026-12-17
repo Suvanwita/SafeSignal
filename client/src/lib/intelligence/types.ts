@@ -75,6 +75,7 @@ export type IndicatorCategory =
   | 'DISPLAY_NAME'
   | 'BIO'
   | 'PROFILE_URL'
+  | 'PROFILE_IMAGE'
   | 'PLATFORM'
   | 'BASELINE';
 
@@ -108,9 +109,11 @@ export interface OfficialAccountComparison {
     displayName: DimensionBreakdown;
     bio: DimensionBreakdown;
     profileUrl: DimensionBreakdown;
+    profileImage?: DimensionBreakdown;
   };
   indicators: ImpersonationIndicator[];
   explanationSummary: string;
+  missingInformation?: string[];
 }
 
 export interface SimilarityAnalysis {
@@ -125,6 +128,10 @@ export interface SimilarityAnalysis {
   bestMatch: OfficialAccountComparison | null;
   comparisons: OfficialAccountComparison[];
   indicators: ImpersonationIndicator[];
+  missingInformation?: string[];
+  limitations?: string[];
+  analysisSource?: 'AI_ENGINE' | 'TS_HEURISTIC_FALLBACK';
+  inferenceBackend?: string;
   createdAt: string;
 }
 
@@ -157,6 +164,7 @@ export interface CreateSuspiciousProfileInput {
   displayName?: string;
   bio?: string;
   profileImageUrl?: string;
+  profileImageBase64?: string;
   notes?: string;
   incidentId?: string;
   newIncidentTitle?: string;

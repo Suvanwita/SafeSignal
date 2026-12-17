@@ -14,6 +14,7 @@ export type IndicatorCategory =
   | 'DISPLAY_NAME'
   | 'BIO'
   | 'PROFILE_URL'
+  | 'PROFILE_IMAGE'
   | 'PLATFORM'
   | 'BASELINE';
 
@@ -47,9 +48,11 @@ export interface OfficialAccountComparison {
     displayName: DimensionBreakdown;
     bio: DimensionBreakdown;
     profileUrl: DimensionBreakdown;
+    profileImage?: DimensionBreakdown;
   };
   indicators: ImpersonationIndicator[];
   explanationSummary: string;
+  missingInformation?: string[];
 }
 
 export interface SimilarityAnalysisResultPayload {
@@ -60,6 +63,10 @@ export interface SimilarityAnalysisResultPayload {
   matchedOfficialAccountId: string | null;
   summary: string;
   indicators: ImpersonationIndicator[];
+  missingInformation?: string[];
+  limitations?: string[];
+  analysisSource?: 'AI_ENGINE' | 'TS_HEURISTIC_FALLBACK';
+  inferenceBackend?: string;
   bestMatch: OfficialAccountComparison | null;
   comparisons: OfficialAccountComparison[];
 }
@@ -104,6 +111,18 @@ export class SimilarityAnalysisDto {
 
   @ApiProperty({ type: [Object] })
   indicators!: ImpersonationIndicator[];
+
+  @ApiProperty({ type: [String], required: false })
+  missingInformation?: string[];
+
+  @ApiProperty({ type: [String], required: false })
+  limitations?: string[];
+
+  @ApiProperty({ required: false })
+  analysisSource?: 'AI_ENGINE' | 'TS_HEURISTIC_FALLBACK';
+
+  @ApiProperty({ required: false })
+  inferenceBackend?: string;
 
   @ApiProperty()
   createdAt!: Date;

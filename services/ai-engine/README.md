@@ -9,7 +9,7 @@ Stateless Python FastAPI service providing local CPU-default AI/ML inference for
 | Health & Models | `GET /health`, `GET /ready`, `GET /models/status` | FastAPI lifespan + `ModelRegistry` |
 | Abuse Detection | `POST /analyze/abuse`, `POST /api/v1/abuse/detect` | `transformers` (`unitary/toxic-bert`) + `scikit-learn` fallback |
 | Threat Detection | `POST /analyze/threat`, `POST /api/v1/threat/detect` | `transformers` (`facebook/bart-large-mnli` zero-shot) + contextual pattern/negation analysis |
-| Profile Similarity | `POST /api/v1/similarity/profile` | `sentence-transformers` (`all-MiniLM-L6-v2`) + `scikit-learn` cosine + homoglyph/Levenshtein |
+| Profile Similarity | `POST /analyze/profile-similarity`, `POST /api/v1/similarity/profile` | `sentence-transformers` (`all-MiniLM-L6-v2`) + `scikit-learn` + OpenCV/Pillow non-facial visual embeddings |
 | PII Detection & Redaction | `POST /api/v1/pii/detect`, `POST /api/v1/pii/redact` | Microsoft Presidio (`AnalyzerEngine`, `AnonymizerEngine`) + Indian phone/PIN recognizers |
 | OCR Extraction | `POST /api/v1/ocr/extract`, `POST /api/v1/ocr/extract-base64` | Pillow + OpenCV preprocessing + PaddleOCR |
 | Incident Analysis | `POST /api/v1/incident/analyze` | Unified in-process aggregation across all modules |

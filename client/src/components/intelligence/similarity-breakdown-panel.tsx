@@ -342,7 +342,48 @@ export function SimilarityBreakdownPanel({
                     title="4. Profile URL / Domain Comparison"
                     dimension={activeComparison.dimensions.profileUrl}
                   />
+                  {activeComparison.dimensions.profileImage && (
+                    <div className="md:col-span-2">
+                      <DimensionCard
+                        title="5. Profile Image Visual Similarity (Non-Facial)"
+                        dimension={activeComparison.dimensions.profileImage}
+                      />
+                    </div>
+                  )}
                 </div>
+
+                {((activeComparison.missingInformation &&
+                  activeComparison.missingInformation.length > 0) ||
+                  (analysis.missingInformation &&
+                    analysis.missingInformation.length > 0)) && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3.5">
+                    <p className="text-xs font-semibold text-amber-950">
+                      Missing Information &amp; Uncompared Signals
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-amber-900">
+                      {(activeComparison.missingInformation &&
+                      activeComparison.missingInformation.length > 0
+                        ? activeComparison.missingInformation
+                        : analysis.missingInformation ?? []
+                      ).map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {analysis.limitations && analysis.limitations.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3.5">
+                    <p className="text-xs font-semibold text-slate-900">
+                      Model Limitations &amp; Non-Identification Policy
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-600">
+                      {analysis.limitations.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {/* Potential Indicators & Explanations */}
                 <div className="space-y-2.5">

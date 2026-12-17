@@ -361,4 +361,100 @@ describe('IntelligenceService', () => {
     expect(prisma.suspiciousProfile.delete).not.toHaveBeenCalled();
     expect(result.incidents).toEqual([]);
   });
+
+  it('uses AiProfileSimilarityClient results when AI engine responds and enriches analysis metadata', async () => {
+    const aiResult = {
+      overallScore: 88,
+      level: 'HIGH_SIMILARITY' as const,
+      disclaimer:
+        'Similarity scores measure likeness only and do not confirm impersonation.',
+      evaluatedAccountCount: 1,
+      matchedOfficialAccountId: 'official-1',
+      summary: 'High similarity indicator (88%) via NLP and CV analysis.',
+      indicators: [
+        {
+          id: 'ai-cue-0',
+          category: 'BIO' as const,
+          level: 'HIGH' as const,
+          title: 'High semantic bio similarity (92%)',
+          explanation: 'Bio text shows 92% semantic similarity via Sentence Transformers.',
+        },
+      ],
+      missingInformation: ['Official account baseline avatar image was not supplied.'],
+      limitations: [
+        'Image similarity uses non-facial visual embeddings only; no face recognition is used.',
+      ],
+      analysisSource: 'AI_ENGINE' as const,
+      inferenceBackend: 'sentence-transformers/all-MiniLM-L6-v2',
+      bestMatch: null,
+      comparisons: [],
+    };
+
+    const mockAiClient = {
+      analyzeProfileSimilarity: jest.fn().mockResolvedValue(aiResult),
+    };
+
+    const aiIntegratedService = new IntelligenceService(
+      prisma as unknown as PrismaService,
+      mockAiClient as never,
+    );
+
+    prisma.officialAccount.findMany.mockResolvedValue([
+      {
+        id: 'official-1',
+        userId,
+        platform: Platform.X,
+        handle: 'safesignal_hq',
+        displayName: 'SafeSignal Official',
+        profileUrl: 'https://x.com/safesignal_hq',
+        verified: false,
+        isPrimary: true,
+        notes: 'Official security channel',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    prisma.suspiciousProfile.create.mockResolvedValue(baseProfile);
+    prisma.analysis.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'analysis-ai-1',
+        ...data,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+    prisma.suspiciousProfile.findUniqueOrThrow.mockResolvedValue({
+      ...baseProfile,
+      analyses: [
+        {
+          id: 'analysis-ai-1',
+          type: AnalysisType.SIMILARITY_CHECK,
+          incidentId: null,
+          officialAccountId: 'official-1',
+          suspiciousProfileId: profileId,
+          confidence: 0.88,
+          summary: aiResult.summary,
+          result: aiResult,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+      incidentLinks: [],
+    });
+
+    const created = await aiIntegratedService.createAndAnalyzeForUser(userId, {
+      platform: Platform.X,
+      username: 'safes1gnal_hq',
+      displayName: 'SafeSignal Official',
+      profileUrl: 'https://x.com/safes1gnal_hq',
+      bio: 'Official security updates and support',
+    });
+
+    expect(mockAiClient.analyzeProfileSimilarity).toHaveBeenCalledTimes(1);
+    expect(created.latestAnalysis?.analysisSource).toBe('AI_ENGINE');
+    expect(created.latestAnalysis?.missingInformation).toEqual(
+      aiResult.missingInformation,
+    );
+    expect(created.latestAnalysis?.limitations).toEqual(aiResult.limitations);
+  });
 });

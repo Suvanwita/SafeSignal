@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import {
   AbuseCategory,
   Analysis,
@@ -12,6 +12,7 @@ import {
 } from '@prisma/client';
 import { assertOwnedResource } from '../../common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AiProfileSimilarityClient } from './ai-similarity.client';
 import type { CreateSuspiciousProfileDto } from './dto/create-suspicious-profile.dto';
 import type { LinkIncidentDto } from './dto/link-incident.dto';
 import type {
@@ -69,7 +70,11 @@ const PROFILE_RELATIONS_INCLUDE = {
 
 @Injectable()
 export class IntelligenceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    private readonly aiSimilarityClient?: AiProfileSimilarityClient,
+  ) {}
 
   async findAllForUser(
     userId: string,
@@ -126,16 +131,32 @@ export class IntelligenceService {
       orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
     });
 
-    const analysisResult = analyzeSuspiciousProfileAgainstOfficialAccounts(
-      {
-        platform: dto.platform,
-        username: normalizedHandle,
-        displayName: dto.displayName ?? null,
-        profileUrl: dto.profileUrl,
-        bio: dto.bio ?? null,
-      },
-      officialAccounts,
-    );
+    const aiAnalysisResult =
+      await this.aiSimilarityClient?.analyzeProfileSimilarity(
+        {
+          platform: dto.platform,
+          username: normalizedHandle,
+          displayName: dto.displayName ?? null,
+          profileUrl: dto.profileUrl,
+          bio: dto.bio ?? null,
+          profileImageUrl: dto.profileImageUrl ?? null,
+          profileImageBase64: dto.profileImageBase64 ?? null,
+        },
+        officialAccounts,
+      );
+
+    const analysisResult =
+      aiAnalysisResult ??
+      analyzeSuspiciousProfileAgainstOfficialAccounts(
+        {
+          platform: dto.platform,
+          username: normalizedHandle,
+          displayName: dto.displayName ?? null,
+          profileUrl: dto.profileUrl,
+          bio: dto.bio ?? null,
+        },
+        officialAccounts,
+      );
 
     const now = new Date();
 
@@ -375,16 +396,31 @@ export class IntelligenceService {
       orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
     });
 
-    const analysisResult = analyzeSuspiciousProfileAgainstOfficialAccounts(
-      {
-        platform: existing.platform,
-        username: existing.handle,
-        displayName: existing.displayName,
-        profileUrl: existing.profileUrl,
-        bio: existing.bio,
-      },
-      officialAccounts,
-    );
+    const aiAnalysisResult =
+      await this.aiSimilarityClient?.analyzeProfileSimilarity(
+        {
+          platform: existing.platform,
+          username: existing.handle,
+          displayName: existing.displayName,
+          profileUrl: existing.profileUrl,
+          bio: existing.bio,
+          profileImageUrl: existing.profileImageUrl,
+        },
+        officialAccounts,
+      );
+
+    const analysisResult =
+      aiAnalysisResult ??
+      analyzeSuspiciousProfileAgainstOfficialAccounts(
+        {
+          platform: existing.platform,
+          username: existing.handle,
+          displayName: existing.displayName,
+          profileUrl: existing.profileUrl,
+          bio: existing.bio,
+        },
+        officialAccounts,
+      );
 
     const createdAnalysis = await this.prisma.analysis.create({
       data: {
@@ -490,6 +526,12 @@ export class IntelligenceService {
       bestMatch: payload.bestMatch ?? null,
       comparisons: Array.isArray(payload.comparisons) ? payload.comparisons : [],
       indicators: Array.isArray(payload.indicators) ? payload.indicators : [],
+      missingInformation: Array.isArray(payload.missingInformation)
+        ? payload.missingInformation
+        : [],
+      limitations: Array.isArray(payload.limitations) ? payload.limitations : [],
+      analysisSource: payload.analysisSource,
+      inferenceBackend: payload.inferenceBackend,
       createdAt: analysis.createdAt,
     };
   }

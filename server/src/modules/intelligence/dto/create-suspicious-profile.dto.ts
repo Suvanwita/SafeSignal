@@ -8,6 +8,7 @@ import {
   IsString,
   IsUUID,
   IsUrl,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -100,6 +101,22 @@ export class CreateSuspiciousProfileDto {
     message: 'Profile image URL must not exceed 1000 characters',
   })
   profileImageUrl?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional base64 data URI profile image passed transiently for non-facial visual similarity comparison.',
+    maxLength: 3_000_000,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3_000_000, {
+    message: 'Profile image payload must not exceed 3 MB encoded',
+  })
+  @Matches(/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i, {
+    message:
+      'Profile image data must be a valid base64 data URI (png, jpeg, or webp)',
+  })
+  profileImageBase64?: string;
 
   @ApiPropertyOptional({
     example: 'Observed messaging followers from impersonated display name',

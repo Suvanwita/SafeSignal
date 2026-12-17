@@ -759,6 +759,50 @@ function scoreProfileUrl(
   };
 }
 
+export const SIMILARITY_LIMITATIONS: string[] = [
+  'Automated similarity scores indicate linguistic, domain, or non-facial visual likeness only and never declare impersonation.',
+  'Profile image comparison (when supplied) uses non-facial visual appearance embeddings only; SafeSignal never performs face recognition or person identification from images, and visual similarity is never proof two profiles belong to the same person.',
+  'User-declared official accounts are self-reported baselines and not independently platform-verified.',
+];
+
+function buildProfileImageUnavailableDimension(
+  officialHandle: string,
+): DimensionBreakdown {
+  return {
+    score: null,
+    available: false,
+    weight: 0.1,
+    explanation: `Profile image comparison skipped (avatar bytes for both the suspicious profile and @${officialHandle} were not supplied to the vision embedding engine).`,
+    indicators: [],
+  };
+}
+
+function collectMissingInformation(
+  suspicious: SuspiciousProfileSnapshot,
+  official: OfficialAccount,
+): string[] {
+  const missing: string[] = [];
+  if (!suspicious.displayName?.trim()) {
+    missing.push('Suspicious profile display name was not provided.');
+  }
+  if (!official.displayName?.trim()) {
+    missing.push(`Declared official account @${official.handle} has no display name.`);
+  }
+  if (!suspicious.bio?.trim()) {
+    missing.push('Suspicious profile bio text was not provided.');
+  }
+  if (!official.notes?.trim()) {
+    missing.push(`Declared official account @${official.handle} has no baseline bio/notes.`);
+  }
+  if (!suspicious.profileUrl?.trim()) {
+    missing.push('Suspicious profile URL was not provided.');
+  }
+  missing.push(
+    'Avatar image bytes were not supplied for non-facial visual embedding comparison.',
+  );
+  return missing;
+}
+
 function compareWithOfficialAccount(
   suspicious: SuspiciousProfileSnapshot,
   official: OfficialAccount,
@@ -767,6 +811,7 @@ function compareWithOfficialAccount(
   const displayNameRes = scoreDisplayName(suspicious.displayName, official);
   const bioRes = scoreBioText(suspicious.bio, official);
   const profileUrlRes = scoreProfileUrl(suspicious, official);
+  const profileImageDim = buildProfileImageUnavailableDimension(official.handle);
 
   const allDimensions = [
     usernameRes.dimension,
@@ -810,6 +855,8 @@ function compareWithOfficialAccount(
     });
   }
 
+  const missingInformation = collectMissingInformation(suspicious, official);
+
   const explanationSummary =
     overallScore >= 70
       ? `High similarity indicator (${overallScore}/100) against your declared ${official.platform} account "${official.handle}" across ${availableDimensions.length} evaluated signal(s). Manual review recommended.`
@@ -831,9 +878,11 @@ function compareWithOfficialAccount(
       displayName: displayNameRes.dimension,
       bio: bioRes.dimension,
       profileUrl: profileUrlRes.dimension,
+      profileImage: profileImageDim,
     },
     indicators,
     explanationSummary,
+    missingInformation,
   };
 }
 
@@ -860,6 +909,12 @@ export function analyzeSuspiciousProfileAgainstOfficialAccounts(
       summary:
         'Profile stored for review. No user-declared official accounts were available to compute similarity indicators.',
       indicators: [noBaselineIndicator],
+      missingInformation: [
+        'No user-declared official baseline accounts are registered.',
+      ],
+      limitations: SIMILARITY_LIMITATIONS,
+      analysisSource: 'TS_HEURISTIC_FALLBACK',
+      inferenceBackend: 'ts-heuristic-similarity',
       bestMatch: null,
       comparisons: [],
     };
@@ -887,6 +942,10 @@ export function analyzeSuspiciousProfileAgainstOfficialAccounts(
     matchedOfficialAccountId: bestMatch.officialAccountId,
     summary: bestMatch.explanationSummary,
     indicators: bestMatch.indicators,
+    missingInformation: bestMatch.missingInformation ?? [],
+    limitations: SIMILARITY_LIMITATIONS,
+    analysisSource: 'TS_HEURISTIC_FALLBACK',
+    inferenceBackend: 'ts-heuristic-similarity',
     bestMatch,
     comparisons,
   };
