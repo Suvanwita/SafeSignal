@@ -910,6 +910,8 @@ export class SafetyIntelligenceService {
     let unifiedPayload: Omit<UnifiedIncidentIntelligenceResponseDto, 'analysisId'> | null = null;
     const aiEngineUrl =
       this.configService?.get<string>('app.aiEngineUrl')?.trim() ?? '';
+    const aiSecret =
+      this.configService?.get<string>('app.aiEngineInternalSecret')?.trim() ?? '';
 
     if (aiEngineUrl) {
       try {
@@ -918,6 +920,8 @@ export class SafetyIntelligenceService {
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
+            'X-Internal-Service': 'safesignal-server',
+            ...(aiSecret ? { 'X-Internal-Auth': aiSecret } : {}),
           },
           body: JSON.stringify({
             incident_id: incident.id,

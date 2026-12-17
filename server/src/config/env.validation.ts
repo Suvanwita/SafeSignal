@@ -107,6 +107,15 @@ export function validateEnv(
     if (parsedAiUrl.protocol !== 'http:' && parsedAiUrl.protocol !== 'https:') {
       throw new Error('AI_ENGINE_URL must use http:// or https://');
     }
+    if (
+      validated.NODE_ENV === 'production' &&
+      (typeof validated.AI_ENGINE_INTERNAL_SECRET !== 'string' ||
+        validated.AI_ENGINE_INTERNAL_SECRET.trim().length < 24)
+    ) {
+      throw new Error(
+        'AI_ENGINE_INTERNAL_SECRET must be at least 24 characters in production when AI_ENGINE_URL is configured.',
+      );
+    }
   }
 
   return validated;

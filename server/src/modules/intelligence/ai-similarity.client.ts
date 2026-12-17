@@ -1,6 +1,7 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OfficialAccount, Platform } from '@prisma/client';
+import { AiEngineClient } from './ai-engine.client';
 import type {
   DimensionBreakdown,
   ImpersonationIndicator,
@@ -69,9 +70,14 @@ export interface SuspiciousProfileAiInput {
 
 @Injectable()
 export class AiProfileSimilarityClient {
-  private readonly logger = new Logger(AiProfileSimilarityClient.name);
+  private readonly engineClient: AiEngineClient;
 
-  constructor(@Optional() private readonly configService?: ConfigService) {}
+  constructor(
+    @Optional() configService?: ConfigService,
+    @Optional() aiEngineClient?: AiEngineClient,
+  ) {
+    this.engineClient = aiEngineClient ?? new AiEngineClient(configService);
+  }
 
   async analyzeProfileSimilarity(
     suspicious: SuspiciousProfileAiInput,
@@ -81,57 +87,37 @@ export class AiProfileSimilarityClient {
       return null;
     }
 
-    const baseUrl =
-      this.configService?.get<string>('app.aiEngineUrl')?.trim() ?? '';
-    if (!baseUrl) {
-      return null;
-    }
-
-    try {
-      const response = await fetch(`${baseUrl}/analyze/profile-similarity`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
+    const payload = await this.engineClient.analyzeSimilarity<AiSimilarityApiResponse>(
+      {
+        suspicious_profile: {
+          platform: suspicious.platform,
+          handle: suspicious.username,
+          display_name: suspicious.displayName,
+          bio: suspicious.bio,
+          profile_url: suspicious.profileUrl,
+          profile_image_url: suspicious.profileImageUrl ?? null,
+          profile_image_base64: suspicious.profileImageBase64 ?? null,
         },
-        body: JSON.stringify({
-          suspicious_profile: {
-            platform: suspicious.platform,
-            handle: suspicious.username,
-            display_name: suspicious.displayName,
-            bio: suspicious.bio,
-            profile_url: suspicious.profileUrl,
-            profile_image_url: suspicious.profileImageUrl ?? null,
-            profile_image_base64: suspicious.profileImageBase64 ?? null,
-          },
-          official_accounts: officialAccounts.map((acc) => ({
-            id: acc.id,
-            platform: acc.platform,
-            handle: acc.handle,
-            display_name: acc.displayName,
-            bio: acc.notes,
-            profile_url: acc.profileUrl,
-          })),
-        }),
-        signal: AbortSignal.timeout(3000),
-      });
+        official_accounts: officialAccounts.map((acc) => ({
+          id: acc.id,
+          platform: acc.platform,
+          handle: acc.handle,
+          display_name: acc.displayName,
+          bio: acc.notes,
+          profile_url: acc.profileUrl,
+        })),
+      },
+      (raw): raw is AiSimilarityApiResponse =>
+        typeof raw === 'object' &&
+        raw !== null &&
+        typeof (raw as AiSimilarityApiResponse).highest_similarity_score === 'number' &&
+        Array.isArray((raw as AiSimilarityApiResponse).comparisons),
+    );
 
-      if (!response.ok) {
-        this.logger.warn(
-          `AI Engine /analyze/profile-similarity returned HTTP ${response.status}; falling back to local heuristic analyzer.`,
-        );
-        return null;
-      }
-
-      const payload = (await response.json()) as AiSimilarityApiResponse;
-      return this.mapAiResponse(payload, officialAccounts, suspicious.platform);
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
-      this.logger.debug(
-        `AI Engine unreachable (${msg}); using local heuristic similarity analyzer.`,
-      );
+    if (!payload) {
       return null;
     }
+    return this.mapAiResponse(payload, officialAccounts, suspicious.platform);
   }
 
   private mapAiResponse(

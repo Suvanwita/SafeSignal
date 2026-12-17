@@ -251,6 +251,8 @@ export class PrivacyService {
 
     const aiEngineUrl =
       this.configService?.get<string>('app.aiEngineUrl')?.trim() ?? '';
+    const aiSecret =
+      this.configService?.get<string>('app.aiEngineInternalSecret')?.trim() ?? '';
 
     if (aiEngineUrl) {
       try {
@@ -259,6 +261,8 @@ export class PrivacyService {
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
+            'X-Internal-Service': 'safesignal-server',
+            ...(aiSecret ? { 'X-Internal-Auth': aiSecret } : {}),
           },
           body: JSON.stringify({
             text: combinedText || undefined,

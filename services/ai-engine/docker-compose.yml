@@ -6,14 +6,17 @@ services:
     container_name: safesignal-ai-engine
     restart: unless-stopped
     ports:
-      - "${AI_PORT:-8000}:8000"
+      # Bind to loopback only so the internal AI service is never exposed on public interfaces
+      - "127.0.0.1:${AI_PORT:-8000}:8000"
     environment:
+      AI_HOST: 0.0.0.0
       AI_DEVICE: ${AI_DEVICE:-cpu}
       AI_TORCH_NUM_THREADS: ${AI_TORCH_NUM_THREADS:-4}
       AI_ENABLE_EAGER_LOAD: ${AI_ENABLE_EAGER_LOAD:-true}
       AI_ALLOW_DEGRADED_STARTUP: ${AI_ALLOW_DEGRADED_STARTUP:-true}
       AI_LOCAL_FILES_ONLY: ${AI_LOCAL_FILES_ONLY:-false}
       AI_MODEL_CACHE_DIR: /app/model_cache
+      AI_INTERNAL_AUTH_SECRET: ${AI_INTERNAL_AUTH_SECRET:-}
     volumes:
       - ai_model_cache:/app/model_cache
     healthcheck:

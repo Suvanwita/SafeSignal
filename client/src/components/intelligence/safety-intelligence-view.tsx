@@ -37,7 +37,12 @@ import {
   analyzeIncidentSafety,
   analyzeSafetyText,
   deleteSafetyAnalysis,
+  fetchAiAnalysisHistory,
   fetchSafetyAnalyses,
+  runAiAbuseAnalysis,
+  runAiThreatAnalysis,
+  runUnifiedIncidentAnalysis,
+  type AiAnalysisHistoryEntry,
 } from '@/lib/intelligence/client-intelligence';
 import {
   SAFETY_INTELLIGENCE_DISCLAIMER,
@@ -69,6 +74,10 @@ export function SafetyIntelligenceView({
   const [pastAnalyses, setPastAnalyses] = React.useState<SafetyAnalysisResult[]>(
     [],
   );
+  const [aiHistory, setAiHistory] = React.useState<AiAnalysisHistoryEntry[]>([]);
+  const [aiResult, setAiResult] = React.useState<Record<string, unknown> | null>(
+    null,
+  );
   const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = React.useState(false);
@@ -76,8 +85,12 @@ export function SafetyIntelligenceView({
   const loadHistory = React.useCallback(async () => {
     setIsLoadingHistory(true);
     try {
-      const list = await fetchSafetyAnalyses();
+      const [list, fullHistory] = await Promise.all([
+        fetchSafetyAnalyses(),
+        fetchAiAnalysisHistory(),
+      ]);
       setPastAnalyses(list);
+      setAiHistory(fullHistory);
     } catch {
       // non-fatal
     } finally {
@@ -248,18 +261,53 @@ export function SafetyIntelligenceView({
               {inputText.length} characters •{' '}
               {inputText.trim() ? inputText.trim().split(/\s+/).length : 0} words
             </span>
-            <Button
-              onClick={handleRunTextAnalysis}
-              disabled={isAnalyzing || !inputText.trim()}
-              className="gap-2 bg-blue-600 text-white hover:bg-blue-700 font-semibold text-xs"
-            >
-              {isAnalyzing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Sparkles className="h-4 w-4" />
-              )}
-              <span>Evaluate Safety Risk</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isAnalyzing || !inputText.trim()}
+                onClick={async () => {
+                  setIsAnalyzing(true);
+                  try {
+                    const [abuse, threat] = await Promise.all([
+                      runAiAbuseAnalysis({
+                        text: inputText.trim(),
+                        incidentId: selectedIncidentId || undefined,
+                      }),
+                      runAiThreatAnalysis({
+                        text: inputText.trim(),
+                        incidentId: selectedIncidentId || undefined,
+                      }),
+                    ]);
+                    setAiResult({ kind: 'TEXT_AI', abuse, threat });
+                    notify.verified('AI Abuse & Threat Analysis complete and saved.');
+                    loadHistory();
+                  } catch (err: unknown) {
+                    notify.alert(
+                      err instanceof Error ? err.message : 'AI analysis failed.',
+                    );
+                  } finally {
+                    setIsAnalyzing(false);
+                  }
+                }}
+                className="gap-1.5 text-xs font-semibold"
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                <span>AI Abuse &amp; Threat Check</span>
+              </Button>
+              <Button
+                onClick={handleRunTextAnalysis}
+                disabled={isAnalyzing || !inputText.trim()}
+                className="gap-2 bg-blue-600 text-white hover:bg-blue-700 font-semibold text-xs"
+              >
+                {isAnalyzing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                <span>Evaluate Safety Risk</span>
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -305,7 +353,54 @@ export function SafetyIntelligenceView({
               >
                 Analyze Incident Case
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isAnalyzing}
+                onClick={async () => {
+                  const el = document.getElementById(
+                    'case-select',
+                  ) as HTMLSelectElement | null;
+                  if (!el?.value) return;
+                  setIsAnalyzing(true);
+                  try {
+                    const unified = await runUnifiedIncidentAnalysis(el.value);
+                    setAiResult({ kind: 'UNIFIED_INCIDENT', unified });
+                    notify.verified('Unified AI Incident Intelligence saved.');
+                    loadHistory();
+                  } catch (err: unknown) {
+                    notify.alert(
+                      err instanceof Error ? err.message : 'Unified analysis failed.',
+                    );
+                  } finally {
+                    setIsAnalyzing(false);
+                  }
+                }}
+                className="h-7 text-xs font-semibold text-slate-800"
+              >
+                Unified AI Incident Review
+              </Button>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* AI ENGINE / UNIFIED ANALYSIS RESULT DISPLAY */}
+      {aiResult && (
+        <Card className="border-indigo-200 bg-indigo-50/30">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold text-slate-900">
+              AI/ML Intelligence Result
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-600">
+              Processed internally by SafeSignal AI/ML integration with automatic fallback protection.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs text-slate-700">
+            <pre className="max-h-64 overflow-auto rounded border border-slate-200 bg-white p-3 font-mono text-[11px]">
+              {JSON.stringify(aiResult, null, 2)}
+            </pre>
           </CardContent>
         </Card>
       )}
@@ -641,6 +736,61 @@ export function SafetyIntelligenceView({
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* LINKED AI ANALYSIS HISTORY (ABUSE, THREATS, SIMILARITY, OCR, PRIVACY, INCIDENT) */}
+      <Card className="border-slate-200">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <History className="h-4 w-4 text-slate-600" />
+            <span>Unified AI Analysis History ({aiHistory.length})</span>
+          </CardTitle>
+          <CardDescription className="text-xs text-slate-500">
+            All persisted AI evaluations (abuse, threat, similarity, OCR, privacy, and incident analyses) stored in PostgreSQL and linked to incidents or evidence.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {aiHistory.length === 0 ? (
+            <p className="py-4 text-center text-xs text-slate-400 italic">
+              No AI analysis records recorded yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2 px-3 font-semibold">Timestamp</th>
+                    <th className="py-2 px-3 font-semibold">Type</th>
+                    <th className="py-2 px-3 font-semibold">Links</th>
+                    <th className="py-2 px-3 font-semibold">Summary</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {aiHistory.slice(0, 20).map((entry) => (
+                    <tr key={entry.id} className="hover:bg-slate-50/50">
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                        {new Date(entry.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-2 px-3">
+                        <Badge variant="neutral" className="text-[10px]">
+                          {entry.type}
+                        </Badge>
+                      </td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                        {entry.incidentId ? `Incident:${entry.incidentId.slice(0, 8)}` : ''}
+                        {entry.evidenceId ? ` Evidence:${entry.evidenceId.slice(0, 8)}` : ''}
+                        {!entry.incidentId && !entry.evidenceId ? 'Standalone' : ''}
+                      </td>
+                      <td className="py-2 px-3 text-slate-700 max-w-[360px] truncate">
+                        {entry.summary || '—'}
                       </td>
                     </tr>
                   ))}

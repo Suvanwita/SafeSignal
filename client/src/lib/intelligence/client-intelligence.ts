@@ -204,3 +204,70 @@ export async function deleteSafetyAnalysis(
   );
 }
 
+export interface AiAnalysisHistoryEntry {
+  id: string;
+  type: string;
+  incidentId: string | null;
+  evidenceId: string | null;
+  officialAccountId: string | null;
+  suspiciousProfileId: string | null;
+  summary: string | null;
+  confidence: number | null;
+  result: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function runAiAbuseAnalysis(input: {
+  text: string;
+  incidentId?: string;
+  evidenceId?: string;
+}): Promise<Record<string, unknown>> {
+  const payload = await requestIntelligenceJson<{
+    result: Record<string, unknown>;
+  }>('/api/intelligence/ai/abuse', 'POST', input);
+  return payload.result;
+}
+
+export async function runAiThreatAnalysis(input: {
+  text: string;
+  incidentId?: string;
+  evidenceId?: string;
+}): Promise<Record<string, unknown>> {
+  const payload = await requestIntelligenceJson<{
+    result: Record<string, unknown>;
+  }>('/api/intelligence/ai/threats', 'POST', input);
+  return payload.result;
+}
+
+export async function runUnifiedIncidentAnalysis(
+  incidentId: string,
+): Promise<Record<string, unknown>> {
+  const payload = await requestIntelligenceJson<{
+    result: Record<string, unknown>;
+  }>(`/api/intelligence/ai/incident/${encodeURIComponent(incidentId)}`, 'POST', {});
+  return payload.result;
+}
+
+export async function fetchAiAnalysisHistory(
+  query: { incidentId?: string; evidenceId?: string; type?: string } = {},
+): Promise<AiAnalysisHistoryEntry[]> {
+  const params = new URLSearchParams();
+  if (query.incidentId) params.set('incidentId', query.incidentId);
+  if (query.evidenceId) params.set('evidenceId', query.evidenceId);
+  if (query.type) params.set('type', query.type);
+  const qs = params.toString();
+  const res = await fetch(
+    `/api/intelligence/ai/history${qs ? `?${qs}` : ''}`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    },
+  );
+  if (!res.ok) {
+    return [];
+  }
+  const payload = await res.json().catch(() => null);
+  return (payload?.history as AiAnalysisHistoryEntry[]) || [];
+}
+

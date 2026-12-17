@@ -9,6 +9,8 @@ export interface AppConfig {
   swaggerEnabled: boolean;
   evidenceEncryptionKey: string;
   aiEngineUrl: string;
+  aiEngineInternalSecret: string;
+  aiEngineTimeoutMs: number;
 }
 
 export default registerAs(
@@ -23,6 +25,7 @@ export default registerAs(
         : nodeEnv === 'test'
           ? ''
           : 'http://127.0.0.1:8000';
+    const parsedTimeout = Number(process.env.AI_ENGINE_TIMEOUT_MS ?? 5000);
 
     return {
       nodeEnv,
@@ -38,6 +41,11 @@ export default registerAs(
         : (process.env.SWAGGER_ENABLED ?? 'true') !== 'false',
       evidenceEncryptionKey: process.env.EVIDENCE_ENCRYPTION_KEY ?? '',
       aiEngineUrl: defaultAiEngineUrl,
+      aiEngineInternalSecret: (process.env.AI_ENGINE_INTERNAL_SECRET ?? '').trim(),
+      aiEngineTimeoutMs:
+        Number.isFinite(parsedTimeout) && parsedTimeout >= 500 && parsedTimeout <= 60_000
+          ? parsedTimeout
+          : 5000,
     };
   },
 );

@@ -937,6 +937,8 @@ export class EvidenceService {
 
     const aiEngineUrl =
       this.configService?.get<string>('app.aiEngineUrl')?.trim() ?? '';
+    const aiSecret =
+      this.configService?.get<string>('app.aiEngineInternalSecret')?.trim() ?? '';
 
     if (aiEngineUrl) {
       try {
@@ -945,6 +947,8 @@ export class EvidenceService {
           headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',
+            'X-Internal-Service': 'safesignal-server',
+            ...(aiSecret ? { 'X-Internal-Auth': aiSecret } : {}),
           },
           body: JSON.stringify({
             file_base64: buffer.toString('base64'),

@@ -18,9 +18,10 @@ class Settings(BaseSettings):
     service_name: str = "safesignal-ai-engine"
     service_version: str = "0.1.0"
     environment: Literal["development", "staging", "production", "test"] = "development"
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: str = "INFO"
+    internal_auth_secret: str = ""
 
     # CPU-first inference configuration
     device: Literal["cpu", "auto", "cuda"] = "cpu"

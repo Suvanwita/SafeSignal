@@ -1,12 +1,17 @@
 from contextlib import asynccontextmanager
+import hmac
+from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.router import api_router
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.models.registry import get_model_registry
+
+_PUBLIC_PROBE_PATHS = frozenset({"/health", "/ready"})
 
 
 @asynccontextmanager
@@ -24,14 +29,14 @@ async def lifespan(_app: FastAPI):
         registry.unload_all()
 
 
-def create_app() -> FastAPI:
+def create_app(settings_override: Optional[Settings] = None) -> FastAPI:
     """Create and configure the modular FastAPI application."""
-    settings = get_settings()
+    settings = settings_override or get_settings()
 
     app = FastAPI(
         title="SafeSignal AI/ML Engine",
         description=(
-            "Stateless Python AI/ML inference service for abuse detection, "
+            "Internal stateless Python AI/ML inference service for abuse detection, "
             "threat detection, profile similarity, PII detection, OCR, and unified incident analysis."
         ),
         version=settings.service_version,
@@ -43,11 +48,22 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_allow_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Content-Type", "Accept", "Authorization"],
+        allow_headers=["Content-Type", "Accept", "Authorization", "X-Internal-Auth"],
     )
 
     @app.middleware("http")
-    async def add_security_headers(request: Request, call_next):
+    async def verify_internal_service_auth(request: Request, call_next):
+        configured_secret = settings.internal_auth_secret.strip()
+        if configured_secret and request.url.path not in _PUBLIC_PROBE_PATHS:
+            provided = (request.headers.get("x-internal-auth") or "").strip()
+            if not provided or not hmac.compare_digest(provided, configured_secret):
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={
+                        "detail": "Missing or invalid internal service authentication credentials."
+                    },
+                )
+
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
