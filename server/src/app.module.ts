@@ -38,8 +38,8 @@ import { PrismaModule } from './prisma/prisma.module';
       validate: validateEnv,
       envFilePath: [
         resolve(process.cwd(), '.env'),
-        resolve(process.cwd(), '../../.env'),
-        resolve(__dirname, '../../../.env'),
+        resolve(process.cwd(), '../.env'),
+        resolve(__dirname, '../../.env'),
       ],
     }),
     LoggingModule,

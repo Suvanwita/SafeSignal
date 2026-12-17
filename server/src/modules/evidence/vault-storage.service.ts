@@ -44,9 +44,9 @@ export class VaultStorageService {
     // Locate repository storage outside public web directories
     const candidateRepoStorage = path.resolve(
       __dirname,
-      '../../../../../storage/evidence-vault',
+      '../../../../storage/evidence-vault',
     );
-    if (fs.existsSync(path.resolve(__dirname, '../../../../../storage'))) {
+    if (fs.existsSync(path.resolve(__dirname, '../../../../storage'))) {
       return candidateRepoStorage;
     }
 

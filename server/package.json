@@ -1,5 +1,5 @@
 {
-  "name": "@safesignal/api",
+  "name": "@safesignal/server",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -7,9 +7,9 @@
     "build": "nest build",
     "start": "node dist/main",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand",
-    "test:unit": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --testPathPatterns=src/.*\\.spec\\.ts$",
-    "test:integration": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --testPathPatterns=test/.*\\.integration\\.spec\\.ts$ --runInBand"
+    "test": "node --experimental-vm-modules ../node_modules/jest/bin/jest.js --runInBand",
+    "test:unit": "node --experimental-vm-modules ../node_modules/jest/bin/jest.js --testPathPatterns=src/.*\\.spec\\.ts$",
+    "test:integration": "node --experimental-vm-modules ../node_modules/jest/bin/jest.js --testPathPatterns=test/.*\\.integration\\.spec\\.ts$ --runInBand"
   },
   "dependencies": {
     "@nestjs/common": "^12.5.0",

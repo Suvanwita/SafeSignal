@@ -6,8 +6,8 @@ SafeSignal is organized as a TypeScript monorepo containing a Next.js frontend, 
 
 ## Repository Structure
 
-- `apps/web`: Next.js frontend (App Router, React, TypeScript, Tailwind CSS)
-- `apps/api`: NestJS backend service (TypeScript)
+- `client`: Next.js frontend (App Router, React, TypeScript, Tailwind CSS)
+- `server`: NestJS backend service (TypeScript)
 - `prisma`: Shared PostgreSQL schema and database migrations
 - `storage`: Private local file storage directory (contents ignored by Git)
 - `docs`: Project documentation

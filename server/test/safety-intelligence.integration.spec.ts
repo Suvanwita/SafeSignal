@@ -9,7 +9,7 @@ import { createGlobalValidationPipe } from '../src/common';
 import { SAFETY_INTELLIGENCE_DISCLAIMER } from '../src/modules/intelligence/safety-engine/safety-rule-engine.types';
 import { PrismaService } from '../src/prisma/prisma.service';
 
-const rootEnvPath = path.resolve(__dirname, '../../../.env');
+const rootEnvPath = path.resolve(__dirname, '../../.env');
 if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
   process.loadEnvFile(rootEnvPath);
 }

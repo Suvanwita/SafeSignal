@@ -12,7 +12,7 @@ import {
 } from '../src/modules/privacy/dto/sensitive-category.enum';
 import { PrismaService } from '../src/prisma/prisma.service';
 
-const rootEnvPath = path.resolve(__dirname, '../../../.env');
+const rootEnvPath = path.resolve(__dirname, '../../.env');
 if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
   process.loadEnvFile(rootEnvPath);
 }

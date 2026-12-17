@@ -8,9 +8,8 @@ This repository is organized as a TypeScript monorepo with a Next.js frontend, a
 
 ```text
 SafeSignal/
-├── apps/
-│   ├── api/            # NestJS backend API (TypeScript)
-│   └── web/            # Next.js frontend (App Router, React, TypeScript, Tailwind CSS)
+├── server/             # NestJS backend API (TypeScript)
+├── client/             # Next.js frontend (App Router, React, TypeScript, Tailwind CSS)
 ├── docs/               # Project documentation
 ├── prisma/             # Shared Prisma schema and migrations
 ├── storage/            # Private local file storage (contents gitignored)
@@ -73,12 +72,12 @@ SafeSignal/
 
 | Script | Description |
 | --- | --- |
-| `npm run dev` | Start both `apps/api` and `apps/web` concurrently in watch mode |
-| `npm run dev:api` | Start the NestJS API in watch mode |
-| `npm run dev:web` | Start the Next.js development server |
-| `npm run build` | Build both `apps/api` and `apps/web` |
-| `npm run build:api` | Build the NestJS API |
-| `npm run build:web` | Build the Next.js frontend |
+| `npm run dev` | Start both `server` and `client` concurrently in watch mode |
+| `npm run dev:server` | Start the NestJS API in watch mode |
+| `npm run dev:client` | Start the Next.js development server |
+| `npm run build` | Build both `server` and `client` |
+| `npm run build:server` | Build the NestJS API |
+| `npm run build:client` | Build the Next.js frontend |
 | `npm run typecheck` | Run `tsc --noEmit` across both applications |
 | `npm run db:up` | Start PostgreSQL via Docker Compose |
 | `npm run db:down` | Stop the PostgreSQL Docker Compose service |

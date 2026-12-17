@@ -15,7 +15,7 @@ import { createGlobalValidationPipe } from '../src/common';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
-const rootEnvPath = path.resolve(__dirname, '../../../.env');
+const rootEnvPath = path.resolve(__dirname, '../../.env');
 if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
   process.loadEnvFile(rootEnvPath);
 }
