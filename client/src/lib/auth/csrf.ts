@@ -3,9 +3,16 @@ import type { NextRequest } from 'next/server';
 import { CSRF_TOKEN_COOKIE } from './cookies';
 
 export const CSRF_HEADER = 'x-csrf-token';
+const CSRF_TOKEN_PATTERN = /^[a-f0-9]{64}$/;
 
 export function generateCsrfToken(): string {
   return randomBytes(32).toString('hex');
+}
+
+export function isValidCsrfTokenFormat(
+  token: string | undefined | null,
+): token is string {
+  return typeof token === 'string' && CSRF_TOKEN_PATTERN.test(token);
 }
 
 function safeTokenEquals(a: string, b: string): boolean {
@@ -21,9 +28,15 @@ export function validateCsrfRequest(request: NextRequest): {
   valid: boolean;
   reason?: string;
 } {
+  const secFetchSite = request.headers.get('sec-fetch-site');
+  if (secFetchSite === 'cross-site') {
+    return { valid: false, reason: 'Cross-site state-changing request rejected' };
+  }
+
   const origin = request.headers.get('origin');
-  const host =
+  const rawHost =
     request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  const host = rawHost?.split(',')[0]?.trim();
 
   if (origin && host) {
     try {
@@ -39,8 +52,11 @@ export function validateCsrfRequest(request: NextRequest): {
   const cookieToken = request.cookies.get(CSRF_TOKEN_COOKIE)?.value;
   const headerToken = request.headers.get(CSRF_HEADER);
 
-  if (!cookieToken || !headerToken) {
-    return { valid: false, reason: 'Missing CSRF token' };
+  if (
+    !isValidCsrfTokenFormat(cookieToken) ||
+    !isValidCsrfTokenFormat(headerToken)
+  ) {
+    return { valid: false, reason: 'Missing or invalid CSRF token' };
   }
 
   if (!safeTokenEquals(cookieToken, headerToken)) {

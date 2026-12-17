@@ -14,6 +14,7 @@ import {
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toSafeExternalUrl } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -412,21 +413,25 @@ export function AbuseDetailView({
                 </div>
               </div>
 
-              {report.targetUrl && (
-                <div className="border-t border-slate-100 pt-3">
-                  <p className="mb-1 text-slate-500">Target URL</p>
-                  <a
-                    href={report.targetUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:bg-slate-100"
-                    title={report.targetUrl}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    <span className="truncate">{report.targetUrl}</span>
-                  </a>
-                </div>
-              )}
+              {(() => {
+                const safeTargetUrl = toSafeExternalUrl(report.targetUrl);
+                if (!safeTargetUrl) return null;
+                return (
+                  <div className="border-t border-slate-100 pt-3">
+                    <p className="mb-1 text-slate-500">Target URL</p>
+                    <a
+                      href={safeTargetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:bg-slate-100"
+                      title={safeTargetUrl}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <span className="truncate">{safeTargetUrl}</span>
+                    </a>
+                  </div>
+                );
+              })()}
 
               {report.referenceNumber && (
                 <div className="border-t border-slate-100 pt-3">

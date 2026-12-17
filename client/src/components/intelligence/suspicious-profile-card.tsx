@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { toSafeExternalUrl } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -96,18 +97,22 @@ export function SuspiciousProfileCard({
         </CardHeader>
 
         <CardContent className="space-y-3 pt-0">
-          {profile.profileUrl && (
-            <a
-              href={profile.profileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100 hover:text-slate-900"
-              title={profile.profileUrl}
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="truncate">{profile.profileUrl}</span>
-            </a>
-          )}
+          {(() => {
+            const safeProfileUrl = toSafeExternalUrl(profile.profileUrl);
+            if (!safeProfileUrl) return null;
+            return (
+              <a
+                href={safeProfileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                title={safeProfileUrl}
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span className="truncate">{safeProfileUrl}</span>
+              </a>
+            );
+          })()}
 
           {analysis && (
             <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">

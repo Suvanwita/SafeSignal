@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ACCESS_TOKEN_COOKIE } from '@/lib/auth/cookies';
+import { ACCESS_TOKEN_COOKIE, clearAuthCookies } from '@/lib/auth/cookies';
 import { validateCsrfRequest } from '@/lib/auth/csrf';
 import { buildCsrfErrorResponse } from '@/lib/auth/route-helpers';
 import { getBackendApiBaseUrl } from '@/lib/auth/server-api';
@@ -47,7 +47,20 @@ export async function POST(request: NextRequest) {
     });
 
     const payload = await res.json().catch(() => null);
-    return NextResponse.json(payload, { status: res.status });
+    const response = NextResponse.json(
+      payload ?? {
+        success: false,
+        error: {
+          code: 'EVIDENCE_UPLOAD_FAILED',
+          message: 'Unable to complete evidence upload.',
+        },
+      },
+      { status: res.status },
+    );
+    if (res.status === 401) {
+      clearAuthCookies(response, request);
+    }
+    return response;
   } catch {
     return NextResponse.json(
       {

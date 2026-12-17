@@ -26,6 +26,21 @@ export async function proxyBackendRequest(
     }
   }
 
+  const pathOnly = backendPath.split('?')[0] ?? '';
+  const segments = pathOnly.split('/').filter(Boolean);
+  if (
+    !pathOnly.startsWith('/') ||
+    segments.some((seg) => seg === '.' || seg === '..')
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid resource path' },
+      },
+      { status: 400 },
+    );
+  }
+
   const accessToken = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
   if (!accessToken) {
     return NextResponse.json(

@@ -24,6 +24,7 @@ import {
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toSafeExternalUrl } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -540,17 +541,21 @@ export function EvidenceVaultView({
                               <p className="mt-0.5 truncate text-[11px] font-mono text-slate-400">
                                 {ev.fileName ?? 'evidence.dat'}
                               </p>
-                              {ev.sourceUrl && (
-                                <a
-                                  href={ev.sourceUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="mt-1 inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline"
-                                >
-                                  <span>Source URL</span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              )}
+                              {(() => {
+                                const safeSourceUrl = toSafeExternalUrl(ev.sourceUrl);
+                                if (!safeSourceUrl) return null;
+                                return (
+                                  <a
+                                    href={safeSourceUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-1 inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline"
+                                  >
+                                    <span>Source URL</span>
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                );
+                              })()}
                             </div>
                           </div>
                         </TableCell>

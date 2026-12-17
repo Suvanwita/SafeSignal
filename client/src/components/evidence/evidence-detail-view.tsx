@@ -38,6 +38,7 @@ import {
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toSafeExternalUrl } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -276,7 +277,7 @@ export function EvidenceDetailView({
   };
 
   const handleDownload = () => {
-    window.location.href = `/api/evidence/${evidence.id}/download`;
+    window.location.href = `/api/evidence/${encodeURIComponent(evidence.id)}/download`;
     setTimeout(() => {
       loadAuditLogs();
     }, 1500);
@@ -651,22 +652,26 @@ export function EvidenceDetailView({
                       : 'Same as upload'}
                   </dd>
                 </div>
-                {evidence.sourceUrl && (
-                  <div className="flex justify-between py-2.5">
-                    <dt className="text-slate-500">Source Capture URL</dt>
-                    <dd className="truncate max-w-[240px]">
-                      <a
-                        href={evidence.sourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-blue-600 hover:underline"
-                      >
-                        <span className="truncate">{evidence.sourceUrl}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                      </a>
-                    </dd>
-                  </div>
-                )}
+                {(() => {
+                  const safeSourceUrl = toSafeExternalUrl(evidence.sourceUrl);
+                  if (!safeSourceUrl) return null;
+                  return (
+                    <div className="flex justify-between py-2.5">
+                      <dt className="text-slate-500">Source Capture URL</dt>
+                      <dd className="truncate max-w-[240px]">
+                        <a
+                          href={safeSourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                        >
+                          <span className="truncate">{safeSourceUrl}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                      </dd>
+                    </div>
+                  );
+                })()}
                 {evidence.abuseReportId && (
                   <div className="flex justify-between py-2.5">
                     <dt className="text-slate-500">Associated Abuse Report</dt>

@@ -123,11 +123,36 @@ export function logoutAccount(): Promise<{ loggedOut: true }> {
 }
 
 export function sanitizeRedirectPath(rawNext: string | null | undefined): string {
-  if (!rawNext || !rawNext.startsWith('/') || rawNext.startsWith('//')) {
+  if (!rawNext || typeof rawNext !== 'string') {
     return '/dashboard';
   }
-  if (rawNext === '/login' || rawNext === '/register') {
+
+  const trimmed = rawNext.trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('/\\') ||
+    trimmed.includes('\\') ||
+    /[\0-\x1F\x7F]/.test(trimmed)
+  ) {
     return '/dashboard';
   }
-  return rawNext;
+
+  try {
+    const parsed = new URL(trimmed, 'https://safesignal.local');
+    if (parsed.origin !== 'https://safesignal.local') {
+      return '/dashboard';
+    }
+    const safePath = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    if (
+      parsed.pathname === '/login' ||
+      parsed.pathname === '/register' ||
+      !safePath.startsWith('/')
+    ) {
+      return '/dashboard';
+    }
+    return safePath;
+  } catch {
+    return '/dashboard';
+  }
 }

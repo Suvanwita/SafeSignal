@@ -32,6 +32,7 @@ import { IncidentTimelineView } from '@/components/incidents/incident-timeline-v
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toSafeExternalUrl } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -856,19 +857,21 @@ export function IncidentDetailView({
                         <Badge variant="neutral">{p.reviewStatus}</Badge>
                       </TableCell>
                       <TableCell>
-                        {p.profileUrl ? (
-                          <a
-                            href={p.profileUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-                          >
-                            <span>Visit profile</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ) : (
-                          '—'
-                        )}
+                        {(() => {
+                          const safeProfileUrl = toSafeExternalUrl(p.profileUrl);
+                          if (!safeProfileUrl) return '—';
+                          return (
+                            <a
+                              href={safeProfileUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                            >
+                              <span>Visit profile</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button

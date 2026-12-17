@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toSafeExternalUrl } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -113,22 +114,28 @@ export function AccountCard({
         </CardHeader>
 
         <CardContent className="space-y-3 pt-0">
-          {account.profileUrl ? (
-            <a
-              href={account.profileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
-              title={account.profileUrl}
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-700" />
-              <span className="truncate">{account.profileUrl}</span>
-            </a>
-          ) : (
-            <div className="rounded-md border border-dashed border-slate-200 px-2.5 py-1.5 text-xs text-slate-400">
-              No profile URL provided
-            </div>
-          )}
+          {(() => {
+            const safeProfileUrl = toSafeExternalUrl(account.profileUrl);
+            if (!safeProfileUrl) {
+              return (
+                <div className="rounded-md border border-dashed border-slate-200 px-2.5 py-1.5 text-xs text-slate-400">
+                  No profile URL provided
+                </div>
+              );
+            }
+            return (
+              <a
+                href={safeProfileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                title={safeProfileUrl}
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-slate-700" />
+                <span className="truncate">{safeProfileUrl}</span>
+              </a>
+            );
+          })()}
 
           {account.notes && (
             <p className="line-clamp-2 text-xs leading-relaxed text-slate-600">

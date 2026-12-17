@@ -26,10 +26,20 @@ export function proxy(request: NextRequest) {
   if (isProtected && !hasSessionCookie) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', `${pathname}${search}`);
-    return NextResponse.redirect(loginUrl);
+    const redirectResponse = NextResponse.redirect(loginUrl);
+    redirectResponse.headers.set('X-Frame-Options', 'DENY');
+    redirectResponse.headers.set('X-Content-Type-Options', 'nosniff');
+    redirectResponse.headers.set(
+      'Cache-Control',
+      'private, no-cache, no-store, must-revalidate',
+    );
+    return redirectResponse;
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  response.headers.set('X-Frame-Options', 'DENY');
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  return response;
 }
 
 export const config = {

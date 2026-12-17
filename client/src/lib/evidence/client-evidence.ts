@@ -168,6 +168,7 @@ export async function fetchEvidence(
   const qs = params.toString() ? `?${params.toString()}` : '';
   const res = await fetch(`/api/evidence${qs}`, {
     method: 'GET',
+    credentials: 'same-origin',
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });
@@ -188,8 +189,9 @@ export async function deleteEvidence(
   id: string,
 ): Promise<{ deleted: boolean; id: string }> {
   const csrfToken = await ensureCsrfToken();
-  const res = await fetch(`/api/evidence/${id}`, {
+  const res = await fetch(`/api/evidence/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    credentials: 'same-origin',
     headers: {
       'x-csrf-token': csrfToken,
       Accept: 'application/json',
@@ -210,8 +212,9 @@ export async function deleteEvidence(
 
 export async function verifyEvidence(id: string): Promise<VerifyEvidenceResult> {
   const csrfToken = await ensureCsrfToken();
-  const res = await fetch(`/api/evidence/${id}/verify`, {
+  const res = await fetch(`/api/evidence/${encodeURIComponent(id)}/verify`, {
     method: 'POST',
+    credentials: 'same-origin',
     headers: {
       'x-csrf-token': csrfToken,
       Accept: 'application/json',
@@ -233,8 +236,9 @@ export async function verifyEvidence(id: string): Promise<VerifyEvidenceResult> 
 export async function fetchEvidenceMetadata(
   id: string,
 ): Promise<EvidenceRecord['metadata']> {
-  const res = await fetch(`/api/evidence/${id}/metadata`, {
+  const res = await fetch(`/api/evidence/${encodeURIComponent(id)}/metadata`, {
     method: 'GET',
+    credentials: 'same-origin',
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });

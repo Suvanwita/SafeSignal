@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { toSafeExternalUrl } from '@/lib/utils';
 import {
   Card,
   CardContent,
@@ -209,32 +210,40 @@ export function SimilarityBreakdownPanel({
         </div>
 
         <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-          {profile.profileUrl && (
-            <a
-              href={profile.profileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
-              title={profile.profileUrl}
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="truncate">{profile.profileUrl}</span>
-            </a>
-          )}
-          {profile.profileImageUrl && (
-            <a
-              href={profile.profileImageUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
-              title={`Image URL: ${profile.profileImageUrl}`}
-            >
-              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              <span className="truncate">
-                Avatar URL: {profile.profileImageUrl}
-              </span>
-            </a>
-          )}
+          {(() => {
+            const safeProfileUrl = toSafeExternalUrl(profile.profileUrl);
+            if (!safeProfileUrl) return null;
+            return (
+              <a
+                href={safeProfileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                title={safeProfileUrl}
+              >
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span className="truncate">{safeProfileUrl}</span>
+              </a>
+            );
+          })()}
+          {(() => {
+            const safeImageUrl = toSafeExternalUrl(profile.profileImageUrl);
+            if (!safeImageUrl) return null;
+            return (
+              <a
+                href={safeImageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 truncate rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+                title={`Image URL: ${safeImageUrl}`}
+              >
+                <ImageIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span className="truncate">
+                  Avatar URL: {safeImageUrl}
+                </span>
+              </a>
+            );
+          })()}
         </div>
 
         {profile.bio && (
