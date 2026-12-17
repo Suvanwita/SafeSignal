@@ -567,4 +567,86 @@ describe('SafetyIntelligenceService', () => {
       });
     });
   });
+
+  describe('analyzeUnifiedIncidentForUser', () => {
+    it('aggregates abuse reports, extracted evidence text, threats, PII, and cross-report patterns and links Analysis + TimelineEvent to incident', async () => {
+      (prisma.incident.findUnique as jest.Mock).mockResolvedValue({
+        id: incidentId,
+        userId,
+        title: 'Escalating Harassment Case',
+        description: 'Contact victim@example.org for details.',
+        abuseReports: [
+          {
+            id: 'rep-1',
+            title: 'Threat DM',
+            description: 'I will kill you unless you pay me now!',
+            category: 'THREAT',
+            platform: 'X',
+            severity: 'HIGH',
+          },
+          {
+            id: 'rep-2',
+            title: 'Follow-up DM',
+            description: 'I will kill you if you report me to security!',
+            category: 'THREAT',
+            platform: 'X',
+            severity: 'HIGH',
+          },
+        ],
+        evidence: [
+          {
+            id: 'ev-1',
+            title: 'Chat Export',
+            description: 'Phone +91 98765 43210 exposed.',
+            storageKey: null,
+            mimeType: null,
+            fileName: null,
+          },
+        ],
+        suspiciousProfiles: [],
+      });
+
+      (prisma.analysis.create as jest.Mock).mockResolvedValue({
+        id: 'unified-analysis-1',
+        createdAt: new Date(),
+      });
+
+      const res = await service.analyzeUnifiedIncidentForUser(userId, incidentId);
+
+      expect(res.analysisId).toBe('unified-analysis-1');
+      expect(res.incidentId).toBe(incidentId);
+      expect(res.aggregationMethod).toBe('transparent-rule-based-aggregation');
+      expect(['HIGH', 'CRITICAL']).toContain(res.overallRiskLevel);
+      expect(res.piiExposureDetected).toBe(true);
+      expect(res.detectedRiskIndicators.length).toBeGreaterThanOrEqual(2);
+      expect(res.evidenceReferences.length).toBeGreaterThanOrEqual(2);
+      expect(res.repeatedPatternObservations.length).toBeGreaterThanOrEqual(1);
+      expect(res.modelVersions.aggregation_engine).toBe('transparent-rule-based-v1');
+      expect(res.disclaimer.toLowerCase()).toContain('does not determine whether an incident is genuine');
+      expect(prisma.timelineEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId,
+            incidentId,
+            eventType: 'UNIFIED_INCIDENT_INTELLIGENCE',
+          }),
+        }),
+      );
+    });
+
+    it('enforces ownership check on unified incident analysis', async () => {
+      (prisma.incident.findUnique as jest.Mock).mockResolvedValue({
+        id: incidentId,
+        userId: otherUserId,
+        title: 'Other Incident',
+        abuseReports: [],
+        evidence: [],
+        suspiciousProfiles: [],
+      });
+
+      await expect(
+        service.analyzeUnifiedIncidentForUser(userId, incidentId),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
 });

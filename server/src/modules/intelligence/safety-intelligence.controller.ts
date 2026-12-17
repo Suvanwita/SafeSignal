@@ -28,6 +28,7 @@ import {
 } from './dto/analyze-safety-text.dto';
 import { ListSafetyAnalysesQueryDto } from './dto/list-safety-analyses.dto';
 import { SafetyAnalysisResponseDto } from './dto/safety-analysis-response.dto';
+import type { UnifiedIncidentIntelligenceResponseDto } from './dto/unified-incident-intelligence.dto';
 import { SafetyIntelligenceService } from './safety-intelligence.service';
 
 @ApiTags('Safety Intelligence')
@@ -95,6 +96,31 @@ export class SafetyIntelligenceController {
       userId,
       incidentId,
       dto,
+    );
+  }
+
+  @Post('unified-incident/:incidentId')
+  @Throttle({ default: { limit: 25, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Run Unified Incident Intelligence across abuse reports, extracted evidence, threats, profile similarity, PII, and repeated patterns',
+    description:
+      'Combines outputs via local AI Engine /analyze/incident (with transparent rule-based fallback), persists a linked Analysis record and TimelineEvent on the incident, and never assigns guilt or legal conclusions.',
+  })
+  @ApiOkResponse({
+    description:
+      'Unified incident intelligence report with evidence references, repeated patterns, model versions, and timestamps',
+  })
+  @ApiNotFoundResponse({ description: 'Incident not found' })
+  @ApiForbiddenResponse({ description: 'Ownership check failed' })
+  analyzeUnifiedIncident(
+    @CurrentUser('id') userId: string,
+    @Param('incidentId', ParseUUIDPipe) incidentId: string,
+  ): Promise<UnifiedIncidentIntelligenceResponseDto> {
+    return this.safetyIntelligenceService.analyzeUnifiedIncidentForUser(
+      userId,
+      incidentId,
     );
   }
 

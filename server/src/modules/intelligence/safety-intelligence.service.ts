@@ -3,14 +3,23 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Analysis, AnalysisType, Prisma } from '@prisma/client';
 import { assertOwnedResource } from '../../common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { VaultStorageService } from '../evidence/vault-storage.service';
+import { scanSensitiveData } from '../privacy/sensitive-detector/sensitive-data-detector';
 import type { AnalyzeSafetyTextDto } from './dto/analyze-safety-text.dto';
 import type { ListSafetyAnalysesQueryDto } from './dto/list-safety-analyses.dto';
 import type { SafetyAnalysisResponseDto } from './dto/safety-analysis-response.dto';
+import type {
+  UnifiedEvidenceReference,
+  UnifiedIncidentIntelligenceResponseDto,
+  UnifiedRepeatedPatternObservation,
+  UnifiedRiskIndicator,
+} from './dto/unified-incident-intelligence.dto';
 import { SafetyRuleEngine } from './safety-engine/safety-rule-engine';
 import type {
   IncidentContextMetrics,
@@ -18,12 +27,14 @@ import type {
   SafetyEngineOptions,
   SafetyIndicator,
 } from './safety-engine/safety-rule-engine.types';
+import { analyzeSuspiciousProfileAgainstOfficialAccounts } from './similarity-analyzer';
 
 @Injectable()
 export class SafetyIntelligenceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly vaultStorageService: VaultStorageService,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
 
   private computeContentHash(prefix: string, content: string): string {
@@ -849,6 +860,515 @@ export class SafetyIntelligenceService {
       },
       analyzedAt: result.analyzedAt,
       createdAt: savedRecord?.createdAt.toISOString(),
+    };
+  }
+
+  /**
+   * Combines abuse reports, extracted evidence text, threat indicators, profile similarity,
+   * sensitive PII detections, and repeated cross-report patterns via local AI Engine /analyze/incident
+   * (or transparent rule-based fallback), persisting the linked Analysis & TimelineEvent to the incident.
+   */
+  async analyzeUnifiedIncidentForUser(
+    userId: string,
+    incidentId: string,
+  ): Promise<UnifiedIncidentIntelligenceResponseDto> {
+    const incident = await this.prisma.incident.findUnique({
+      where: { id: incidentId },
+      include: {
+        abuseReports: true,
+        suspiciousProfiles: {
+          include: {
+            suspiciousProfile: true,
+          },
+        },
+        evidence: true,
+      },
+    });
+    assertOwnedResource(incident, userId, 'Incident');
+
+    const officialAccounts =
+      typeof this.prisma.officialAccount?.findMany === 'function'
+        ? await this.prisma.officialAccount.findMany({
+            where: { userId },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
+          })
+        : [];
+
+    const extractedEvidenceTexts = new Map<string, string>();
+    for (const ev of incident.evidence) {
+      if (!ev.storageKey) continue;
+      const txt = await this.readEvidenceTextContent(
+        ev.storageKey,
+        ev.mimeType,
+        ev.fileName,
+      );
+      if (txt) {
+        extractedEvidenceTexts.set(ev.id, txt);
+      }
+    }
+
+    let unifiedPayload: Omit<UnifiedIncidentIntelligenceResponseDto, 'analysisId'> | null = null;
+    const aiEngineUrl =
+      this.configService?.get<string>('app.aiEngineUrl')?.trim() ?? '';
+
+    if (aiEngineUrl) {
+      try {
+        const res = await fetch(`${aiEngineUrl}/analyze/incident`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            incident_id: incident.id,
+            title: incident.title,
+            description: incident.description ?? undefined,
+            reports: incident.abuseReports.map((r) => ({
+              report_id: r.id,
+              title: r.title,
+              description: r.description,
+              category: r.category,
+              platform: r.platform,
+              severity: r.severity,
+            })),
+            evidence: incident.evidence.map((ev) => ({
+              evidence_id: ev.id,
+              title: ev.title,
+              description: ev.description ?? undefined,
+              extracted_text: extractedEvidenceTexts.get(ev.id) ?? undefined,
+              filename: ev.fileName ?? undefined,
+            })),
+            official_accounts: officialAccounts.map((acc) => ({
+              id: acc.id,
+              platform: acc.platform,
+              handle: acc.handle,
+              display_name: acc.displayName,
+              bio: acc.notes,
+              profile_url: acc.profileUrl,
+            })),
+            suspicious_profiles: incident.suspiciousProfiles.map((link) => ({
+              platform: link.suspiciousProfile.platform,
+              handle: link.suspiciousProfile.handle,
+              display_name: link.suspiciousProfile.displayName,
+              bio: link.suspiciousProfile.bio,
+              profile_url: link.suspiciousProfile.profileUrl,
+            })),
+            run_ocr_on_images: true,
+            redact_pii_in_summary: true,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (res.ok) {
+          const ai = (await res.json()) as {
+            overall_risk_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+            aggregation_rules_applied: string[];
+            primary_category: string;
+            summary: string;
+            detected_risk_indicators: Array<{
+              source: UnifiedRiskIndicator['source'];
+              indicator_name: string;
+              severity: UnifiedRiskIndicator['severity'];
+              rule_triggered: string;
+              summary: string;
+              supporting_references: Array<{
+                ref_id: string;
+                source_type: UnifiedEvidenceReference['sourceType'];
+                title: string;
+                excerpt: string;
+              }>;
+            }>;
+            evidence_references: Array<{
+              ref_id: string;
+              source_type: UnifiedEvidenceReference['sourceType'];
+              title: string;
+              excerpt: string;
+            }>;
+            repeated_pattern_observations: Array<{
+              pattern_type: string;
+              description: string;
+              occurrences: number;
+              supporting_ref_ids: string[];
+              matched_cues: string[];
+            }>;
+            pii_exposure_detected: boolean;
+            pii_entity_counts: Record<string, number>;
+            ocr_extracted_texts: string[];
+            highest_impersonation_similarity: number | null;
+            recommended_safety_actions: string[];
+            analyzed_at: string;
+            model_versions: Record<string, string>;
+            disclaimer: string;
+          };
+
+          unifiedPayload = {
+            incidentId: incident.id,
+            overallRiskLevel: ai.overall_risk_level,
+            aggregationMethod: 'transparent-rule-based-aggregation',
+            aggregationRulesApplied: ai.aggregation_rules_applied ?? [],
+            primaryCategory: ai.primary_category,
+            summary: ai.summary,
+            detectedRiskIndicators: (ai.detected_risk_indicators ?? []).map(
+              (rf) => ({
+                source: rf.source,
+                indicatorName: rf.indicator_name,
+                severity: rf.severity,
+                ruleTriggered: rf.rule_triggered,
+                summary: rf.summary,
+                supportingReferences: (rf.supporting_references ?? []).map(
+                  (ref) => ({
+                    refId: ref.ref_id,
+                    sourceType: ref.source_type,
+                    title: ref.title,
+                    excerpt: ref.excerpt,
+                  }),
+                ),
+              }),
+            ),
+            evidenceReferences: (ai.evidence_references ?? []).map((ref) => ({
+              refId: ref.ref_id,
+              sourceType: ref.source_type,
+              title: ref.title,
+              excerpt: ref.excerpt,
+            })),
+            repeatedPatternObservations: (
+              ai.repeated_pattern_observations ?? []
+            ).map((obs) => ({
+              patternType: obs.pattern_type,
+              description: obs.description,
+              occurrences: obs.occurrences,
+              supportingRefIds: obs.supporting_ref_ids ?? [],
+              matchedCues: obs.matched_cues ?? [],
+            })),
+            piiExposureDetected: ai.pii_exposure_detected,
+            piiEntityCounts: ai.pii_entity_counts ?? {},
+            ocrExtractedTexts: ai.ocr_extracted_texts ?? [],
+            highestImpersonationSimilarity:
+              ai.highest_impersonation_similarity ?? null,
+            recommendedSafetyActions: ai.recommended_safety_actions ?? [],
+            analyzedAt: ai.analyzed_at,
+            modelVersions: ai.model_versions ?? {},
+            disclaimer: ai.disclaimer,
+          };
+        }
+      } catch {
+        // Fallback cleanly to transparent in-process rule-based aggregation
+      }
+    }
+
+    if (!unifiedPayload) {
+      unifiedPayload = this.buildLocalUnifiedFallback(
+        incident,
+        extractedEvidenceTexts,
+        officialAccounts,
+      );
+    }
+
+    const contentHash = this.computeContentHash(
+      `unified-incident:${incident.id}`,
+      JSON.stringify({
+        r: incident.abuseReports.length,
+        e: incident.evidence.length,
+        p: incident.suspiciousProfiles.length,
+        s: unifiedPayload.summary,
+      }),
+    );
+
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.analysis.create({
+        data: {
+          userId,
+          incidentId: incident.id,
+          contentHash,
+          type: AnalysisType.SAFETY_INTELLIGENCE,
+          summary: unifiedPayload.summary,
+          confidence:
+            unifiedPayload.overallRiskLevel === 'CRITICAL'
+              ? 0.9
+              : unifiedPayload.overallRiskLevel === 'HIGH'
+                ? 0.75
+                : unifiedPayload.overallRiskLevel === 'MEDIUM'
+                  ? 0.55
+                  : 0.2,
+          result: unifiedPayload as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await tx.timelineEvent.create({
+        data: {
+          userId,
+          incidentId: incident.id,
+          eventType: 'UNIFIED_INCIDENT_INTELLIGENCE',
+          title: `Unified Incident Intelligence: ${unifiedPayload.overallRiskLevel} Priority`,
+          description: unifiedPayload.summary,
+          metadata: {
+            analysisId: created.id,
+            overallRiskLevel: unifiedPayload.overallRiskLevel,
+            indicatorCount: unifiedPayload.detectedRiskIndicators.length,
+            repeatedPatternCount:
+              unifiedPayload.repeatedPatternObservations.length,
+            modelVersions: unifiedPayload.modelVersions,
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      return created;
+    });
+
+    return {
+      analysisId: saved.id,
+      ...unifiedPayload,
+    };
+  }
+
+  private buildLocalUnifiedFallback(
+    incident: {
+      id: string;
+      title: string;
+      description: string | null;
+      abuseReports: Array<{
+        id: string;
+        title: string;
+        description: string;
+        category: string;
+        platform: string;
+        severity: string;
+      }>;
+      evidence: Array<{
+        id: string;
+        title: string;
+        description: string | null;
+      }>;
+      suspiciousProfiles: Array<{
+        suspiciousProfile: {
+          id: string;
+          platform: string;
+          handle: string;
+          displayName: string | null;
+          profileUrl: string | null;
+          bio: string | null;
+        };
+      }>;
+    },
+    extractedEvidenceTexts: Map<string, string>,
+    officialAccounts: Array<never> | Array<Record<string, unknown>>,
+  ): Omit<UnifiedIncidentIntelligenceResponseDto, 'analysisId'> {
+    const analyzedAt = new Date().toISOString();
+    const sources: Array<{ ref: UnifiedEvidenceReference; text: string }> = [
+      {
+        ref: {
+          refId: incident.id,
+          sourceType: 'incident_description',
+          title: incident.title,
+          excerpt: `${incident.title} ${incident.description ?? ''}`.trim().slice(0, 200),
+        },
+        text: `${incident.title}. ${incident.description ?? ''}`.trim(),
+      },
+    ];
+
+    for (const rep of incident.abuseReports) {
+      const txt = `${rep.title}. ${rep.description}`.trim();
+      sources.push({
+        ref: {
+          refId: rep.id,
+          sourceType: 'abuse_report',
+          title: `Abuse Report (${rep.platform}): ${rep.title}`,
+          excerpt: txt.slice(0, 200),
+        },
+        text: txt,
+      });
+    }
+
+    const ocrTexts: string[] = [];
+    for (const ev of incident.evidence) {
+      const extracted = extractedEvidenceTexts.get(ev.id) ?? '';
+      if (extracted) ocrTexts.push(extracted);
+      const txt = `${ev.title} ${ev.description ?? ''} ${extracted}`.trim();
+      sources.push({
+        ref: {
+          refId: ev.id,
+          sourceType: 'evidence',
+          title: `Evidence: ${ev.title}`,
+          excerpt: txt.slice(0, 200),
+        },
+        text: txt,
+      });
+    }
+
+    const combinedText = sources.map((s) => s.text).join('\n\n');
+    const safetyResult = SafetyRuleEngine.analyze(combinedText, {
+      incidentContext: {
+        reportCount: incident.abuseReports.length,
+        profileCount: incident.suspiciousProfiles.length,
+        timelineEventCount: 0,
+        highSeverityReportsCount: incident.abuseReports.filter(
+          (r) => r.severity === 'HIGH' || r.severity === 'CRITICAL',
+        ).length,
+      },
+    });
+
+    const piiMatches = scanSensitiveData(combinedText);
+    const piiCounts: Record<string, number> = {};
+    for (const m of piiMatches) {
+      piiCounts[m.category] = (piiCounts[m.category] ?? 0) + 1;
+    }
+
+    const indicators: UnifiedRiskIndicator[] = [];
+    const rulesApplied: string[] = [];
+    const refMap = new Map<string, UnifiedEvidenceReference>();
+
+    const threatOrAbuse = safetyResult.indicators.filter(
+      (i) => i.category === 'THREATS' || i.category === 'HARASSMENT' || i.category === 'ABUSIVE_LANGUAGE',
+    );
+    for (const ind of threatOrAbuse) {
+      const src: UnifiedRiskIndicator['source'] =
+        ind.category === 'THREATS' ? 'THREAT' : 'ABUSE';
+      const supporting = sources
+        .filter((s) =>
+          ind.matchedTerms.some((term) =>
+            s.text.toLowerCase().includes(term.toLowerCase()),
+          ),
+        )
+        .map((s) => s.ref);
+      for (const r of supporting) refMap.set(r.refId, r);
+
+      indicators.push({
+        source: src,
+        indicatorName: ind.title,
+        severity: ind.severity,
+        ruleTriggered: `SafetyRuleEngine (${ind.category}) matched ${ind.matchedTerms.length} cue(s).`,
+        summary: ind.explanation,
+        supportingReferences: supporting.length > 0 ? supporting : [sources[0].ref],
+      });
+      rulesApplied.push(`RULE_${src}: ${ind.title} (${ind.severity}).`);
+    }
+
+    if (piiMatches.length > 0) {
+      const piiRefs = sources
+        .filter((s) => scanSensitiveData(s.text).length > 0)
+        .map((s) => s.ref);
+      for (const r of piiRefs) refMap.set(r.refId, r);
+      const sev = piiMatches.length >= 3 ? 'HIGH' : 'MEDIUM';
+      indicators.push({
+        source: 'PII_EXPOSURE',
+        indicatorName: `Sensitive information detected (${piiMatches.length})`,
+        severity: sev,
+        ruleTriggered: 'Sensitive entity count >= 3 triggers HIGH exposure.',
+        summary: `Detected ${piiMatches.length} sensitive entity item(s) across incident records.`,
+        supportingReferences: piiRefs.length > 0 ? piiRefs : [sources[0].ref],
+      });
+      rulesApplied.push(`RULE_PII: Flagged ${piiMatches.length} sensitive items.`);
+    }
+
+    let highestSim: number | null = null;
+    if (officialAccounts.length > 0 && incident.suspiciousProfiles.length > 0) {
+      for (const link of incident.suspiciousProfiles) {
+        const sp = link.suspiciousProfile;
+        const sim = analyzeSuspiciousProfileAgainstOfficialAccounts(
+          {
+            platform: sp.platform as never,
+            username: sp.handle,
+            displayName: sp.displayName,
+            profileUrl: sp.profileUrl,
+            bio: sp.bio,
+          },
+          officialAccounts as never,
+        );
+        const normScore = Number((sim.overallScore / 100).toFixed(4));
+        highestSim =
+          highestSim === null ? normScore : Math.max(highestSim, normScore);
+        if (normScore >= 0.45) {
+          const profRef: UnifiedEvidenceReference = {
+            refId: sp.id,
+            sourceType: 'suspicious_profile',
+            title: `Suspicious Profile @${sp.handle} (${sp.platform})`,
+            excerpt: `Similarity ${sim.overallScore}/100 (${sim.level})`,
+          };
+          refMap.set(profRef.refId, profRef);
+          indicators.push({
+            source: 'PROFILE_SIMILARITY',
+            indicatorName: sim.level,
+            severity: normScore >= 0.72 ? 'HIGH' : 'MEDIUM',
+            ruleTriggered: 'Similarity >= 0.45 maps to profile impersonation review indicator.',
+            summary: sim.summary,
+            supportingReferences: [profRef],
+          });
+          rulesApplied.push(`RULE_SIMILARITY: @${sp.handle} scored ${normScore}.`);
+        }
+      }
+    }
+
+    const repeatedObservations: UnifiedRepeatedPatternObservation[] = [];
+    if (incident.abuseReports.length >= 2) {
+      const { indicator, matchedCount } = this.detectCrossReportPatterns(
+        `${incident.abuseReports[0].title} ${incident.abuseReports[0].description}`,
+        incident.abuseReports.slice(1),
+      );
+      if (indicator) {
+        const repRefs = incident.abuseReports.map((r) => ({
+          refId: r.id,
+          sourceType: 'abuse_report' as const,
+          title: `Abuse Report (${r.platform}): ${r.title}`,
+          excerpt: r.description.slice(0, 180),
+        }));
+        for (const r of repRefs) refMap.set(r.refId, r);
+        repeatedObservations.push({
+          patternType: 'CROSS_REPORT_RECURRING_CUES',
+          description: indicator.explanation,
+          occurrences: matchedCount + 1,
+          supportingRefIds: repRefs.map((r) => r.refId),
+          matchedCues: indicator.matchedTerms,
+        });
+        indicators.push({
+          source: 'CROSS_REPORT',
+          indicatorName: indicator.title,
+          severity: indicator.severity,
+          ruleTriggered: 'Multiple reports share recurring hostility or threat keywords.',
+          summary: indicator.explanation,
+          supportingReferences: repRefs,
+        });
+        rulesApplied.push('RULE_CROSS_REPORT: Recurring terminology detected.');
+      }
+    }
+
+    const overallRiskLevel: UnifiedIncidentIntelligenceResponseDto['overallRiskLevel'] =
+      indicators.some((i) => i.severity === 'CRITICAL')
+        ? 'CRITICAL'
+        : indicators.some((i) => i.severity === 'HIGH') || indicators.length >= 3
+          ? 'HIGH'
+          : indicators.length >= 1
+            ? 'MEDIUM'
+            : 'LOW';
+    rulesApplied.push(`TRIAGE_LEVEL_RULE: Assigned ${overallRiskLevel} priority.`);
+
+    if (refMap.size === 0) {
+      refMap.set(sources[0].ref.refId, sources[0].ref);
+    }
+
+    return {
+      incidentId: incident.id,
+      overallRiskLevel,
+      aggregationMethod: 'transparent-rule-based-aggregation',
+      aggregationRulesApplied: rulesApplied,
+      primaryCategory: safetyResult.category,
+      summary: `Unified rule-based review of '${incident.title}' across ${incident.abuseReports.length} report(s), ${incident.evidence.length} evidence item(s), and ${incident.suspiciousProfiles.length} suspicious profile(s). Flagged ${indicators.length} indicator(s); triage priority: ${overallRiskLevel}.`,
+      detectedRiskIndicators: indicators,
+      evidenceReferences: Array.from(refMap.values()),
+      repeatedPatternObservations: repeatedObservations,
+      piiExposureDetected: piiMatches.length > 0,
+      piiEntityCounts: piiCounts,
+      ocrExtractedTexts: ocrTexts,
+      highestImpersonationSimilarity: highestSim,
+      recommendedSafetyActions: safetyResult.suggestedActions,
+      analyzedAt,
+      modelVersions: {
+        safety_rule_engine: 'ts-safety-rule-engine-v1',
+        pii_detector: 'ts-sensitive-detector-v1',
+        profile_similarity: 'ts-similarity-analyzer-v1',
+        aggregation_engine: 'transparent-rule-based-v1',
+      },
+      disclaimer:
+        'Unified SafeSignal Incident Intelligence uses transparent rule-based aggregation for safety triage only. It does not determine whether an incident is genuine, assign personal guilt, or make legal conclusions.',
     };
   }
 }
