@@ -22,29 +22,64 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix(appCfg.apiPrefix);
 
-  // Security HTTP Headers
-  app.use((_req: unknown, res: { setHeader: (key: string, value: string) => void }, next: () => void) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('X-XSS-Protection', '0');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    next();
-  });
+  const httpAdapter = app.getHttpAdapter();
+  const expressApp = httpAdapter.getInstance() as {
+    disable?: (setting: string) => void;
+  };
+  expressApp.disable?.('x-powered-by');
 
-  // Strict CORS configuration
+  // Security HTTP Headers
+  app.use(
+    (
+      req: { originalUrl?: string },
+      res: { setHeader: (key: string, value: string) => void },
+      next: () => void,
+    ) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('X-XSS-Protection', '0');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+      res.setHeader(
+        'Permissions-Policy',
+        'camera=(), microphone=(), geolocation=()',
+      );
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+      res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+
+      if (appCfg.nodeEnv === 'production') {
+        res.setHeader(
+          'Strict-Transport-Security',
+          'max-age=31536000; includeSubDomains',
+        );
+      }
+
+      if (!req.originalUrl?.startsWith(`/${SWAGGER_DOCS_PATH}`)) {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; frame-ancestors 'none'",
+        );
+      }
+
+      next();
+    },
+  );
+
+  // Strict CORS configuration (normalize trailing slash, reject disallowed origins cleanly)
   app.enableCors({
     origin: (requestOrigin, callback) => {
       // Non-browser or server-to-server requests have no origin header
       if (!requestOrigin) {
         return callback(null, true);
       }
-      if (appCfg.corsOrigins.includes(requestOrigin)) {
+      const normalizedOrigin = requestOrigin.trim().replace(/\/+$/, '');
+      if (
+        normalizedOrigin !== '*' &&
+        normalizedOrigin.toLowerCase() !== 'null' &&
+        appCfg.corsOrigins.includes(normalizedOrigin)
+      ) {
         return callback(null, true);
       }
-      return callback(
-        new Error(`CORS error: origin "${requestOrigin}" is not allowed.`),
-      );
+      return callback(null, false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

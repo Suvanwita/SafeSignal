@@ -9,10 +9,12 @@ import {
   IsUrl,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+import { MAX_EVIDENCE_FILE_SIZE_BYTES } from '../vault-file-validator';
 
 export class CreateEvidenceDto {
   @ApiProperty({ format: 'uuid', description: 'Incident to which this evidence is attached' })
@@ -80,6 +82,7 @@ export class CreateEvidenceDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_EVIDENCE_FILE_SIZE_BYTES)
   fileSize?: number;
 
   @ApiPropertyOptional({

@@ -40,9 +40,20 @@ export interface EncryptedTokenEnvelope {
 @Injectable()
 export class EncryptionService {
   private readonly key: Buffer;
+  private readonly tokenKey: Buffer;
 
   constructor(private readonly configService: ConfigService) {
     this.key = this.loadAndValidateKey();
+    // Domain-separated 256-bit subkey via HKDF for ephemeral download tokens
+    this.tokenKey = Buffer.from(
+      crypto.hkdfSync(
+        'sha256',
+        this.key,
+        Buffer.alloc(0),
+        Buffer.from('safesignal-download-token-v1', 'utf-8'),
+        32,
+      ),
+    );
   }
 
   /**
@@ -83,6 +94,12 @@ export class EncryptionService {
       );
     }
 
+    if (keyBuffer.every((byte) => byte === keyBuffer[0])) {
+      throw new EncryptionConfigurationException(
+        'EVIDENCE_ENCRYPTION_KEY has insufficient entropy (all bytes identical).',
+      );
+    }
+
     return keyBuffer;
   }
 
@@ -118,7 +135,9 @@ export class EncryptionService {
 
     // Unique nonce / IV per NIST SP 800-38D (12 bytes)
     const nonce = crypto.randomBytes(GCM_NONCE_LENGTH_BYTES);
-    const cipher = crypto.createCipheriv('aes-256-gcm', this.key, nonce);
+    const cipher = crypto.createCipheriv('aes-256-gcm', this.key, nonce, {
+      authTagLength: GCM_AUTH_TAG_LENGTH_BYTES,
+    });
 
     const ciphertext = Buffer.concat([
       cipher.update(plaintext),
@@ -161,7 +180,9 @@ export class EncryptionService {
     const ciphertext = encryptedBuffer.subarray(ciphertextOffset);
 
     try {
-      const decipher = crypto.createDecipheriv('aes-256-gcm', this.key, nonce);
+      const decipher = crypto.createDecipheriv('aes-256-gcm', this.key, nonce, {
+        authTagLength: GCM_AUTH_TAG_LENGTH_BYTES,
+      });
       decipher.setAuthTag(authTag);
 
       const plaintext = Buffer.concat([
@@ -185,7 +206,9 @@ export class EncryptionService {
   encryptDownloadToken(payload: EncryptedTokenEnvelope): string {
     const jsonStr = JSON.stringify(payload);
     const nonce = crypto.randomBytes(GCM_NONCE_LENGTH_BYTES);
-    const cipher = crypto.createCipheriv('aes-256-gcm', this.key, nonce);
+    const cipher = crypto.createCipheriv('aes-256-gcm', this.tokenKey, nonce, {
+      authTagLength: GCM_AUTH_TAG_LENGTH_BYTES,
+    });
 
     const ciphertext = Buffer.concat([
       cipher.update(Buffer.from(jsonStr, 'utf-8')),
@@ -227,7 +250,12 @@ export class EncryptionService {
         GCM_NONCE_LENGTH_BYTES + GCM_AUTH_TAG_LENGTH_BYTES,
       );
 
-      const decipher = crypto.createDecipheriv('aes-256-gcm', this.key, nonce);
+      const decipher = crypto.createDecipheriv(
+        'aes-256-gcm',
+        this.tokenKey,
+        nonce,
+        { authTagLength: GCM_AUTH_TAG_LENGTH_BYTES },
+      );
       decipher.setAuthTag(authTag);
 
       const plaintext = Buffer.concat([
@@ -237,7 +265,18 @@ export class EncryptionService {
 
       const parsed = JSON.parse(plaintext.toString('utf-8')) as EncryptedTokenEnvelope;
 
-      if (!parsed || parsed.purpose !== 'EVIDENCE_DOWNLOAD' || !parsed.evidenceId || !parsed.userId) {
+      if (
+        !parsed ||
+        parsed.purpose !== 'EVIDENCE_DOWNLOAD' ||
+        typeof parsed.evidenceId !== 'string' ||
+        parsed.evidenceId.length === 0 ||
+        typeof parsed.userId !== 'string' ||
+        parsed.userId.length === 0 ||
+        typeof parsed.jti !== 'string' ||
+        parsed.jti.length === 0 ||
+        typeof parsed.exp !== 'number' ||
+        !Number.isFinite(parsed.exp)
+      ) {
         throw new Error('Invalid token structure');
       }
 

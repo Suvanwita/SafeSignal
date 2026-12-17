@@ -77,18 +77,29 @@ export class VaultStorageService {
    * Strictly prevents directory traversal.
    */
   generateVaultKey(incidentId: string, canonicalExtension: string): string {
-    const cleanIncidentId = path
-      .basename(incidentId)
-      .replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!cleanIncidentId) {
+    if (
+      !incidentId ||
+      typeof incidentId !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(incidentId)
+    ) {
       throw new BadRequestException({
         code: 'INVALID_INCIDENT_ID',
         message: 'Invalid incident identifier for storage key.',
       });
     }
 
+    if (
+      !canonicalExtension ||
+      !/^\.[a-zA-Z0-9]{1,10}$/.test(canonicalExtension)
+    ) {
+      throw new BadRequestException({
+        code: 'INVALID_FILE_EXTENSION',
+        message: 'Invalid canonical extension for storage key.',
+      });
+    }
+
     const randomName = `${crypto.randomUUID()}${canonicalExtension}`;
-    const relativeKey = path.join(cleanIncidentId, randomName);
+    const relativeKey = path.posix.join(incidentId, randomName);
 
     // Verify traversal
     this.resolveAndValidatePath(relativeKey);
@@ -98,35 +109,86 @@ export class VaultStorageService {
 
   /**
    * Resolves a relative storage key to an absolute path, asserting that it stays
-   * strictly within the vault root.
+   * strictly within the vault root and rejecting traversal/symlink escapes.
    */
   resolveAndValidatePath(storageKey: string): string {
-    if (!storageKey || storageKey.includes('\0')) {
+    if (
+      !storageKey ||
+      typeof storageKey !== 'string' ||
+      storageKey.includes('\0')
+    ) {
       throw new BadRequestException({
         code: 'PATH_TRAVERSAL_DETECTED',
         message: 'Invalid storage key containing illegal null characters.',
       });
     }
 
-    // Resolve normalized target path
-    const normalizedKey = path
-      .normalize(storageKey)
-      .replace(/^(\.\.(\/|\\|$))+/, '');
-    const absolutePath = path.resolve(this.vaultRoot, normalizedKey);
-
-    const rootWithSep = this.vaultRoot.endsWith(path.sep)
-      ? this.vaultRoot
-      : `${this.vaultRoot}${path.sep}`;
-
+    const trimmedKey = storageKey.trim();
     if (
-      !absolutePath.startsWith(rootWithSep) &&
-      absolutePath !== this.vaultRoot
+      trimmedKey.length === 0 ||
+      trimmedKey.includes('\\') ||
+      /%2e|%2f|%5c/i.test(trimmedKey) ||
+      path.isAbsolute(trimmedKey)
     ) {
       throw new BadRequestException({
         code: 'PATH_TRAVERSAL_DETECTED',
         message:
           'Path traversal attempt detected. Target path is outside the evidence vault.',
       });
+    }
+
+    const segments = trimmedKey.split('/').filter((s) => s.length > 0);
+    if (
+      segments.length === 0 ||
+      segments.some((segment) => segment === '.' || segment === '..')
+    ) {
+      throw new BadRequestException({
+        code: 'PATH_TRAVERSAL_DETECTED',
+        message:
+          'Path traversal attempt detected. Target path is outside the evidence vault.',
+      });
+    }
+
+    const absolutePath = path.resolve(this.vaultRoot, ...segments);
+
+    const rootWithSep = this.vaultRoot.endsWith(path.sep)
+      ? this.vaultRoot
+      : `${this.vaultRoot}${path.sep}`;
+
+    if (!absolutePath.startsWith(rootWithSep)) {
+      throw new BadRequestException({
+        code: 'PATH_TRAVERSAL_DETECTED',
+        message:
+          'Path traversal attempt detected. Target path is outside the evidence vault.',
+      });
+    }
+
+    // Verify realpath does not escape vaultRoot via symlinks
+    if (fs.existsSync(this.vaultRoot)) {
+      const realVaultRoot = fs.realpathSync(this.vaultRoot);
+      const realRootWithSep = realVaultRoot.endsWith(path.sep)
+        ? realVaultRoot
+        : `${realVaultRoot}${path.sep}`;
+
+      const pathToCheck = fs.existsSync(absolutePath)
+        ? absolutePath
+        : fs.existsSync(path.dirname(absolutePath))
+          ? path.dirname(absolutePath)
+          : null;
+
+      if (pathToCheck) {
+        const realTarget = fs.realpathSync(pathToCheck);
+        if (
+          realTarget !== realVaultRoot &&
+          !realTarget.startsWith(realRootWithSep)
+        ) {
+          throw new BadRequestException({
+            code: 'PATH_TRAVERSAL_DETECTED',
+            message:
+              'Path traversal attempt detected. Symlink target is outside the evidence vault.',
+          });
+        }
+      }
     }
 
     return absolutePath;

@@ -5,6 +5,7 @@ export * from './auth/jwt-auth.guard';
 export * from './auth/public.decorator';
 export * from './crypto/encryption.service';
 export * from './filters/all-exceptions.filter';
+export * from './http/security-utils';
 export * from './interceptors/transform-response.interceptor';
 export * from './logging/app-logger.service';
 export * from './logging/logging.module';

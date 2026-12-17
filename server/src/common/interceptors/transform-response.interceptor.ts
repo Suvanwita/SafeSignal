@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable, map } from 'rxjs';
+import { redactSensitiveUrl } from '../http/security-utils';
 import type {
   ApiSuccessResponse,
   RequestWithContext,
@@ -53,7 +54,7 @@ export class TransformResponseInterceptor<T> implements NestInterceptor<
           data,
           meta: {
             timestamp: new Date().toISOString(),
-            path: request.originalUrl,
+            path: redactSensitiveUrl(request.originalUrl),
             ...(request.requestId ? { requestId: request.requestId } : {}),
           },
         };

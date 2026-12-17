@@ -224,5 +224,30 @@ describe('VaultFileValidator', () => {
         BadRequestException,
       );
     });
+
+    it('rejects PDF with invalid version header disguised after %PDF-', () => {
+      const fakePdf = Buffer.from('%PDF-<html><script>alert(1)</script></html>');
+      const file = createMockFile('xss.pdf', fakePdf, 'application/pdf');
+
+      expect(() => validateAndInspectEvidenceFile(file)).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('rejects DOCX ZIP that has only word/ without [Content_Types].xml', () => {
+      const partialZip = Buffer.concat([
+        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+        Buffer.from('arbitrary-zip-with-word/-comment-only'),
+      ]);
+      const file = createMockFile(
+        'polyglot.docx',
+        partialZip,
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+
+      expect(() => validateAndInspectEvidenceFile(file)).toThrow(
+        BadRequestException,
+      );
+    });
   });
 });

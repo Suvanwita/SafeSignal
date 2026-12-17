@@ -32,8 +32,14 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
-import { CurrentUser, Public, SkipResponseTransform } from '../../common';
+import {
+  CurrentUser,
+  Public,
+  SkipResponseTransform,
+  formatContentDispositionAttachment,
+} from '../../common';
 import { AuthService } from '../auth/auth.service';
 import { CreateEvidenceDto } from './dto/create-evidence.dto';
 import { DownloadTokenResponseDto } from './dto/download-token-response.dto';
@@ -103,6 +109,7 @@ export class EvidenceController {
   }
 
   @Post(':id/download-token')
+  @Throttle({ default: { limit: 35, ttl: 60_000 } })
   @ApiOperation({
     summary:
       'Request a short-lived, single-purpose download authorization token for an evidence file',
@@ -131,6 +138,7 @@ export class EvidenceController {
 
   @Get(':id/download')
   @Public()
+  @Throttle({ default: { limit: 35, ttl: 60_000 } })
   @SkipResponseTransform()
   @ApiOperation({
     summary:
@@ -155,6 +163,7 @@ export class EvidenceController {
   ): Promise<StreamableFile> {
     let authorizedUserId: string;
     let method: 'BEARER_AUTH' | 'TOKEN_AUTH';
+    let tokenJti: string | undefined;
 
     if (downloadToken && downloadToken.trim().length > 0) {
       // Validate short-lived single-purpose token
@@ -165,6 +174,7 @@ export class EvidenceController {
         req.headers['user-agent'] as string | undefined,
       );
       authorizedUserId = result.userId;
+      tokenJti = result.jti;
       method = 'TOKEN_AUTH';
     } else {
       // Authenticate via Bearer header
@@ -186,11 +196,12 @@ export class EvidenceController {
         method,
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'] as string | undefined,
+        jti: tokenJti,
       });
 
     res.set({
       'Content-Type': mimeType,
-      'Content-Disposition': `attachment; filename="${encodeURIComponent(filename)}"; filename*="UTF-8''${encodeURIComponent(filename)}"`,
+      'Content-Disposition': formatContentDispositionAttachment(filename),
       'Content-Length': size.toString(),
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, no-cache, no-store, must-revalidate',
@@ -296,6 +307,7 @@ export class EvidenceController {
   }
 
   @Post('upload')
+  @Throttle({ default: { limit: 35, ttl: 60_000 } })
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
     FileInterceptor('file', {

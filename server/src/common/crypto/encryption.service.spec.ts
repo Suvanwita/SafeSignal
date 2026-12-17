@@ -57,6 +57,12 @@ describe('EncryptionService (AES-256-GCM)', () => {
         EncryptionConfigurationException,
       );
     });
+
+    it('throws EncryptionConfigurationException for low-entropy repeated-byte keys', () => {
+      expect(() => createService('00'.repeat(32))).toThrow(
+        EncryptionConfigurationException,
+      );
+    });
   });
 
   describe('Buffer Encryption & Authenticated Decryption', () => {
@@ -188,6 +194,40 @@ describe('EncryptionService (AES-256-GCM)', () => {
         UnauthorizedException,
       );
       expect(() => service.decryptDownloadToken('short')).toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('enforces HKDF key separation between file buffers and download tokens', () => {
+      const payload = Buffer.from(
+        JSON.stringify({
+          evidenceId: 'e28bbd9f-9c02-4e89-9a2f-e7583a4c0001',
+          userId: 'u11bbd9f-9c02-4e89-9a2f-e7583a4c0002',
+          jti: 'j33bbd9f-9c02-4e89-9a2f-e7583a4c0003',
+          exp: Date.now() + 60_000,
+          purpose: 'EVIDENCE_DOWNLOAD',
+        }),
+        'utf-8',
+      );
+      // Encrypt with file key (encryptBuffer strips 7-byte SSENC01 prefix)
+      const fileEncrypted = service.encryptBuffer(payload);
+      const tokenLikeFromFileKey = fileEncrypted.subarray(7).toString('base64url');
+
+      expect(() => service.decryptDownloadToken(tokenLikeFromFileKey)).toThrow(
+        UnauthorizedException,
+      );
+    });
+
+    it('rejects download tokens with missing or non-numeric exp or missing jti', () => {
+      const invalidExpToken = service.encryptDownloadToken({
+        evidenceId: 'e28bbd9f-9c02-4e89-9a2f-e7583a4c0001',
+        userId: 'u11bbd9f-9c02-4e89-9a2f-e7583a4c0002',
+        jti: 'j33bbd9f-9c02-4e89-9a2f-e7583a4c0003',
+        exp: Number.NaN,
+        purpose: 'EVIDENCE_DOWNLOAD',
+      });
+
+      expect(() => service.decryptDownloadToken(invalidExpToken)).toThrow(
         UnauthorizedException,
       );
     });

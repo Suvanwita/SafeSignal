@@ -17,7 +17,11 @@ import { AuthService } from './auth.service';
         return {
           secret: auth.jwtSecret,
           signOptions: {
+            algorithm: 'HS256',
             expiresIn: auth.jwtExpiresInSeconds,
+          },
+          verifyOptions: {
+            algorithms: ['HS256'],
           },
         };
       },

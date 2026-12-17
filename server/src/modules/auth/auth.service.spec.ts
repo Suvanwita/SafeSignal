@@ -116,6 +116,30 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('rejects common weak passwords, repeated characters, and displayName inclusion', async () => {
+      await expect(
+        authService.register({
+          email: 'ada@safesignal.org',
+          password: 'Welcome123!',
+        }),
+      ).rejects.toThrow('too common');
+
+      await expect(
+        authService.register({
+          email: 'ada@safesignal.org',
+          password: 'Aaaaa123!x',
+        }),
+      ).rejects.toThrow('4 or more identical consecutive characters');
+
+      await expect(
+        authService.register({
+          email: 'ada@safesignal.org',
+          password: 'MyLovelace123!',
+          displayName: 'Lovelace',
+        }),
+      ).rejects.toThrow('display name');
+    });
   });
 
   describe('login', () => {

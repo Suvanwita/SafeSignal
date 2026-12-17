@@ -31,7 +31,10 @@ import {
   type VerifyEvidenceResponseDto,
 } from './dto/verify-evidence.dto';
 import { extractEvidenceMetadata } from './evidence-metadata-extractor';
-import { validateAndInspectEvidenceFile } from './vault-file-validator';
+import {
+  sanitizeEvidenceFilename,
+  validateAndInspectEvidenceFile,
+} from './vault-file-validator';
 import { VaultStorageService } from './vault-storage.service';
 
 const MAX_FUTURE_DRIFT_MS = 24 * 60 * 60 * 1000;
@@ -89,41 +92,43 @@ export class EvidenceService {
     // If metadata was not extracted at upload time (e.g. legacy records), extract lazily
     if (!record.metadata && record.storageKey) {
       try {
-        const absolutePath = this.vaultStorage.resolveAndValidatePath(
+        const { stream } = await this.vaultStorage.getReadStream(
           record.storageKey,
         );
-        if (fs.existsSync(absolutePath)) {
-          const buffer = await fs.promises.readFile(absolutePath);
-          const ext = (record.fileName || '').split('.').pop()?.toLowerCase();
-          const format =
-            ext === 'png'
-              ? 'PNG'
-              : ext === 'jpg' || ext === 'jpeg'
-                ? 'JPG'
-                : ext === 'pdf'
-                  ? 'PDF'
-                  : ext === 'txt'
-                    ? 'TXT'
-                    : ext === 'docx'
-                      ? 'DOCX'
-                      : 'OTHER';
-
-          const meta = await extractEvidenceMetadata({
-            buffer,
-            sanitizedFilename: record.fileName || 'evidence',
-            canonicalMimeType: record.mimeType || 'application/octet-stream',
-            fileSize: record.fileSize || buffer.length,
-            format,
-            sha256: record.sha256 || '',
-            uploadTimestamp: record.createdAt.toISOString(),
-          });
-
-          const updated = await this.prisma.evidence.update({
-            where: { id: evidenceId },
-            data: { metadata: meta as unknown as Prisma.InputJsonValue },
-          });
-          return this.toResponseDto(updated);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) {
+          chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
         }
+        const buffer = Buffer.concat(chunks);
+        const ext = (record.fileName || '').split('.').pop()?.toLowerCase();
+        const format =
+          ext === 'png'
+            ? 'PNG'
+            : ext === 'jpg' || ext === 'jpeg'
+              ? 'JPG'
+              : ext === 'pdf'
+                ? 'PDF'
+                : ext === 'txt'
+                  ? 'TXT'
+                  : ext === 'docx'
+                    ? 'DOCX'
+                    : 'OTHER';
+
+        const meta = await extractEvidenceMetadata({
+          buffer,
+          sanitizedFilename: record.fileName || 'evidence',
+          canonicalMimeType: record.mimeType || 'application/octet-stream',
+          fileSize: record.fileSize || buffer.length,
+          format,
+          sha256: record.sha256 || '',
+          uploadTimestamp: record.createdAt.toISOString(),
+        });
+
+        const updated = await this.prisma.evidence.update({
+          where: { id: evidenceId },
+          data: { metadata: meta as unknown as Prisma.InputJsonValue },
+        });
+        return this.toResponseDto(updated);
       } catch {
         // Fallback to existing record
       }
@@ -280,6 +285,7 @@ export class EvidenceService {
       method?: 'BEARER_AUTH' | 'TOKEN_AUTH';
       ipAddress?: string;
       userAgent?: string;
+      jti?: string;
     },
   ): Promise<FileDownloadStreamResult> {
     const record = await this.prisma.evidence.findUnique({
@@ -315,6 +321,7 @@ export class EvidenceService {
           fileName: record.fileName,
           fileSize: size,
           sha256: record.sha256,
+          ...(auditContext?.jti ? { jti: auditContext.jti } : {}),
         } as Prisma.InputJsonValue,
         createdAt: now,
       },
@@ -535,7 +542,7 @@ export class EvidenceService {
     requestedEvidenceId: string,
     _ipAddress?: string,
     _userAgent?: string,
-  ): Promise<{ userId: string; evidenceId: string }> {
+  ): Promise<{ userId: string; evidenceId: string; jti: string }> {
     this.pruneConsumedTokens();
 
     const payload = this.encryptionService.decryptDownloadToken(tokenString);
@@ -563,7 +570,7 @@ export class EvidenceService {
       });
     }
 
-    // Check single-use replay protection
+    // Check single-use replay protection (in-memory + persistent audit log check)
     if (this.consumedDownloadTokens.has(payload.jti)) {
       throw new UnauthorizedException({
         code: 'DOWNLOAD_TOKEN_ALREADY_USED',
@@ -571,18 +578,56 @@ export class EvidenceService {
       });
     }
 
-    // Mark token as consumed
-    this.consumedDownloadTokens.set(payload.jti, payload.exp);
+    if (typeof this.prisma.evidenceAuditLog.findFirst === 'function') {
+      const priorDownload = await this.prisma.evidenceAuditLog.findFirst({
+        where: {
+          evidenceId: requestedEvidenceId,
+          action: 'DOWNLOAD',
+          details: {
+            path: ['jti'],
+            equals: payload.jti,
+          },
+        },
+        select: { id: true },
+      });
 
-    // Verify that evidence exists and belongs to the authorized user
+      if (priorDownload) {
+        this.consumedDownloadTokens.set(payload.jti, payload.exp);
+        throw new UnauthorizedException({
+          code: 'DOWNLOAD_TOKEN_ALREADY_USED',
+          message: 'Download authorization token has already been consumed.',
+        });
+      }
+    }
+
+    // Verify that evidence exists, belongs to the authorized user, and user is active
     const record = await this.prisma.evidence.findUnique({
       where: { id: requestedEvidenceId },
+      include: {
+        user: {
+          select: { isActive: true },
+        },
+      },
     });
     assertOwnedResource(record, payload.userId, 'Evidence');
+
+    const recordWithUser = record as typeof record & {
+      user?: { isActive: boolean } | null;
+    };
+    if (recordWithUser.user && !recordWithUser.user.isActive) {
+      throw new UnauthorizedException({
+        code: 'UNAUTHORIZED',
+        message: 'User account is unavailable.',
+      });
+    }
+
+    // Mark token as consumed only after ownership & active-user validation passes
+    this.consumedDownloadTokens.set(payload.jti, payload.exp);
 
     return {
       userId: payload.userId,
       evidenceId: payload.evidenceId,
+      jti: payload.jti,
     };
   }
 
@@ -687,7 +732,9 @@ export class EvidenceService {
           description: dto.description ?? null,
           sourceUrl: dto.sourceUrl ?? null,
           storageKey: null, // Clients cannot inject arbitrary vault storage keys; only uploadForUser writes files
-          fileName: dto.fileName ?? null,
+          fileName: dto.fileName
+            ? sanitizeEvidenceFilename(dto.fileName)
+            : null,
           mimeType: dto.mimeType ?? null,
           fileSize: dto.fileSize ?? null,
           sha256: dto.sha256 ?? null,

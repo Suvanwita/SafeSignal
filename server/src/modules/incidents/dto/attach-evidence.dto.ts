@@ -9,10 +9,12 @@ import {
   IsUrl,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
+import { MAX_EVIDENCE_FILE_SIZE_BYTES } from '../../evidence/vault-file-validator';
 
 export class AttachEvidenceDto {
   @ApiProperty({ example: 'Threatening DM screenshot from Nov 12' })
@@ -78,6 +80,7 @@ export class AttachEvidenceDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(MAX_EVIDENCE_FILE_SIZE_BYTES)
   fileSize?: number;
 
   @ApiPropertyOptional({

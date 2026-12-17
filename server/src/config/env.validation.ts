@@ -19,9 +19,9 @@ export function validateEnv(
   }
 
   const jwtSecret = validated.JWT_SECRET;
-  if (typeof jwtSecret !== 'string' || jwtSecret.trim().length < 16) {
+  if (typeof jwtSecret !== 'string' || jwtSecret.trim().length < 32) {
     throw new Error(
-      'JWT_SECRET environment variable is required and must be at least 16 characters',
+      'JWT_SECRET environment variable is required and must be at least 32 characters',
     );
   }
 
@@ -55,11 +55,45 @@ export function validateEnv(
     );
   }
 
-  const corsOrigin = validated.CORS_ORIGIN;
-  if (typeof corsOrigin === 'string' && corsOrigin.trim() === '*') {
+  const keyBytes = isHex
+    ? Buffer.from(trimmedEncKey, 'hex')
+    : Buffer.from(trimmedEncKey, 'base64');
+  if (keyBytes.every((byte) => byte === keyBytes[0])) {
     throw new Error(
-      'Insecure CORS configuration: CORS_ORIGIN cannot be wildcard "*" when credentials are true.',
+      'EVIDENCE_ENCRYPTION_KEY must have sufficient entropy and cannot consist of a repeated byte.',
     );
+  }
+
+  const corsOrigin = validated.CORS_ORIGIN;
+  if (typeof corsOrigin === 'string' && corsOrigin.trim().length > 0) {
+    const origins = corsOrigin
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+
+    for (const origin of origins) {
+      if (origin === '*' || origin.toLowerCase() === 'null') {
+        throw new Error(
+          'Insecure CORS configuration: CORS_ORIGIN cannot include wildcard "*" or "null" when credentials are true.',
+        );
+      }
+
+      let parsedOrigin: URL;
+      try {
+        parsedOrigin = new URL(origin);
+      } catch {
+        throw new Error(`Invalid CORS_ORIGIN entry: "${origin}"`);
+      }
+
+      if (
+        parsedOrigin.protocol !== 'http:' &&
+        parsedOrigin.protocol !== 'https:'
+      ) {
+        throw new Error(
+          `Insecure CORS_ORIGIN protocol for "${origin}": only http and https are allowed.`,
+        );
+      }
+    }
   }
 
   return validated;

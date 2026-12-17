@@ -38,7 +38,7 @@ export class AuthService {
     metadata?: SessionMetadata,
   ): Promise<AuthResponseDto> {
     const normalizedEmail = dto.email.trim().toLowerCase();
-    this.validatePasswordStrength(dto.password, normalizedEmail);
+    this.validatePasswordStrength(dto.password, normalizedEmail, dto.displayName);
 
     const existing = await this.usersService.findForAuthByEmail(normalizedEmail);
 
@@ -133,6 +133,7 @@ export class AuthService {
     try {
       payload = await this.jwtService.verifyAsync<JwtAccessPayload>(token, {
         secret: authCfg.jwtSecret,
+        algorithms: ['HS256'],
       });
     } catch {
       throw new UnauthorizedException({
@@ -181,6 +182,9 @@ export class AuthService {
   async hashPassword(password: string): Promise<string> {
     return argon2.hash(password, {
       type: argon2.argon2id,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
     });
   }
 
@@ -221,6 +225,7 @@ export class AuthService {
 
     const accessToken = await this.jwtService.signAsync(payload, {
       secret: authCfg.jwtSecret,
+      algorithm: 'HS256',
       expiresIn: authCfg.jwtExpiresInSeconds,
     });
 
@@ -232,26 +237,55 @@ export class AuthService {
     };
   }
 
-  private validatePasswordStrength(password: string, email: string): void {
+  private validatePasswordStrength(
+    password: string,
+    email: string,
+    displayName?: string,
+  ): void {
     const lower = password.toLowerCase();
-    const commonWeak = [
+    const commonWeak = new Set([
       'password123',
       'password1234',
+      'password1',
+      'passw0rd!',
+      'passw0rd1',
+      'admin1234',
       'admin12345',
+      'admin123!',
       'administrator1',
+      'qwerty123',
+      'qwerty1234',
       'qwerty12345',
+      'qwerty123!',
+      'welcome123',
       'welcome1234',
+      'welcome123!',
       '12345678aa',
+      '12345678ab',
+      'aa123456',
+      'abc12345',
       'pass123456',
       'changeme123',
+      'changeme123!',
+      'letmein123',
       'letmein1234',
-    ];
+      'safesignal123',
+      'safesignal123!',
+    ]);
 
-    if (commonWeak.includes(lower)) {
+    if (commonWeak.has(lower)) {
       throw new BadRequestException({
         code: 'WEAK_PASSWORD',
         message:
           'Password is too common or easily guessable. Please choose a stronger password.',
+      });
+    }
+
+    if (/(.)\1{3,}/.test(password)) {
+      throw new BadRequestException({
+        code: 'WEAK_PASSWORD',
+        message:
+          'Password cannot contain 4 or more identical consecutive characters.',
       });
     }
 
@@ -264,6 +298,18 @@ export class AuthService {
       throw new BadRequestException({
         code: 'WEAK_PASSWORD',
         message: 'Password cannot contain parts of your email address.',
+      });
+    }
+
+    const normalizedName = displayName?.trim().toLowerCase();
+    if (
+      normalizedName &&
+      normalizedName.length >= 4 &&
+      lower.includes(normalizedName)
+    ) {
+      throw new BadRequestException({
+        code: 'WEAK_PASSWORD',
+        message: 'Password cannot contain your display name.',
       });
     }
   }

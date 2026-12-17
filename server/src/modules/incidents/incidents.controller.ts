@@ -25,8 +25,13 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response as ExpressResponse } from 'express';
-import { CurrentUser, SkipResponseTransform } from '../../common';
+import {
+  CurrentUser,
+  SkipResponseTransform,
+  formatContentDispositionAttachment,
+} from '../../common';
 import { AttachEvidenceDto } from './dto/attach-evidence.dto';
 import { CloseIncidentDto } from './dto/close-incident.dto';
 import { CreateIncidentDto } from './dto/create-incident.dto';
@@ -242,6 +247,7 @@ export class IncidentsController {
   }
 
   @Get(':id/report/pdf')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @SkipResponseTransform()
   @ApiOperation({
     summary:
@@ -264,7 +270,7 @@ export class IncidentsController {
 
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Disposition': formatContentDispositionAttachment(filename),
       'Content-Length': buffer.length,
       'Cache-Control': 'private, no-cache, no-store, must-revalidate',
       'X-Content-Type-Options': 'nosniff',

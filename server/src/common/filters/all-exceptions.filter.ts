@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
+import { MulterError } from 'multer';
+import { redactSensitiveUrl } from '../http/security-utils';
 import { AppLoggerService } from '../logging/app-logger.service';
 import type {
   ApiErrorResponse,
@@ -19,6 +21,7 @@ const STATUS_CODE_MAP: Record<number, string> = {
   [HttpStatus.FORBIDDEN]: 'FORBIDDEN',
   [HttpStatus.NOT_FOUND]: 'NOT_FOUND',
   [HttpStatus.CONFLICT]: 'CONFLICT',
+  [HttpStatus.PAYLOAD_TOO_LARGE]: 'PAYLOAD_TOO_LARGE',
   [HttpStatus.UNPROCESSABLE_ENTITY]: 'UNPROCESSABLE_ENTITY',
   [HttpStatus.TOO_MANY_REQUESTS]: 'TOO_MANY_REQUESTS',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
@@ -26,7 +29,7 @@ const STATUS_CODE_MAP: Record<number, string> = {
 
 function sanitizeErrorMessage(msg: string): string {
   if (!msg) return msg;
-  // Redact full server filesystem paths and potential connection strings
+  // Redact full server filesystem paths, credentials, and bearer/JWT tokens
   return msg
     .replace(/(?:\/[a-zA-Z0-9_\-.]+){2,}/g, (match) => {
       if (
@@ -36,14 +39,24 @@ function sanitizeErrorMessage(msg: string): string {
         match.includes('/var') ||
         match.includes('/tmp') ||
         match.includes('/usr') ||
-        match.includes('/root')
+        match.includes('/root') ||
+        match.includes('/app') ||
+        match.includes('/srv') ||
+        match.includes('/opt') ||
+        match.includes('/Users') ||
+        match.includes('/mnt')
       ) {
         return '[REDACTED_PATH]';
       }
       return match;
     })
     .replace(/[a-zA-Z]:\\[a-zA-Z0-9_\\.-]+/g, '[REDACTED_PATH]')
-    .replace(/postgresql:\/\/[^@\s]+@/g, 'postgresql://[REDACTED]@');
+    .replace(
+      /(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis(?:s)?):\/\/[^@\s]+@/gi,
+      (protoMatch) => `${protoMatch.split('://')[0]}://[REDACTED]@`,
+    )
+    .replace(/\bBearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/gi, 'Bearer [REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[REDACTED_TOKEN]');
 }
 
 @Catch()
@@ -56,16 +69,17 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = ctx.getRequest<RequestWithContext>();
 
     const normalized = this.normalizeException(exception);
+    const safePath = redactSensitiveUrl(request.originalUrl);
 
     if (normalized.statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(
-        `${request.method} ${request.originalUrl} -> ${normalized.statusCode}: ${normalized.message}`,
+        `${request.method} ${safePath} -> ${normalized.statusCode}: ${normalized.message}`,
         exception instanceof Error ? exception.stack : undefined,
         'ExceptionFilter',
       );
     } else {
       this.logger.warn(
-        `${request.method} ${request.originalUrl} -> ${normalized.statusCode} (${normalized.code}): ${normalized.message}`,
+        `${request.method} ${safePath} -> ${normalized.statusCode} (${normalized.code}): ${normalized.message}`,
         'ExceptionFilter',
       );
     }
@@ -82,7 +96,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       meta: {
         statusCode: normalized.statusCode,
         timestamp: new Date().toISOString(),
-        path: request.originalUrl,
+        path: safePath,
         ...(request.requestId ? { requestId: request.requestId } : {}),
       },
     };
@@ -136,6 +150,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
           details: payload.details,
         };
       }
+    }
+
+    if (exception instanceof MulterError) {
+      if (exception.code === 'LIMIT_FILE_SIZE') {
+        return {
+          statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+          code: 'FILE_TOO_LARGE',
+          message: 'Uploaded file exceeds the maximum allowed size limit.',
+        };
+      }
+      return {
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: 'FILE_UPLOAD_ERROR',
+        message: sanitizeErrorMessage(exception.message),
+      };
     }
 
     if (exception instanceof Prisma.PrismaClientKnownRequestError) {

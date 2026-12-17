@@ -8,6 +8,9 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Validate,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
 } from 'class-validator';
 import { MAX_PRIVACY_TEXT_LENGTH } from './scan-text.dto';
 import {
@@ -15,6 +18,42 @@ import {
   RedactionStrategy,
   SensitiveCategory,
 } from './sensitive-category.enum';
+
+const ALLOWED_SENSITIVE_CATEGORIES = new Set<string>(
+  Object.values(SensitiveCategory),
+);
+const FORBIDDEN_OBJECT_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+@ValidatorConstraint({ name: 'isValidCategoryPlaceholderMap', async: false })
+class IsValidCategoryPlaceholderMap implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return false;
+    }
+
+    for (const [key, placeholder] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      if (FORBIDDEN_OBJECT_KEYS.has(key) || !ALLOWED_SENSITIVE_CATEGORIES.has(key)) {
+        return false;
+      }
+      if (typeof placeholder !== 'string' || placeholder.length > 50) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  defaultMessage(): string {
+    return 'customCategoryPlaceholders must map valid SensitiveCategory keys to placeholder strings of at most 50 characters';
+  }
+}
 
 export class RedactSensitiveTextDto {
   @ApiProperty({
@@ -77,6 +116,7 @@ export class RedactSensitiveTextDto {
   })
   @IsOptional()
   @IsObject()
+  @Validate(IsValidCategoryPlaceholderMap)
   customCategoryPlaceholders?: Partial<Record<SensitiveCategory, string>>;
 
   @ApiPropertyOptional({

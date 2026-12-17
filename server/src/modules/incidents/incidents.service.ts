@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import { assertOwnedResource } from '../../common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { sanitizeEvidenceFilename } from '../evidence/vault-file-validator';
 import type { AttachEvidenceDto } from './dto/attach-evidence.dto';
 import type { CloseIncidentDto } from './dto/close-incident.dto';
 import type { CreateIncidentDto } from './dto/create-incident.dto';
@@ -92,7 +93,6 @@ const INCIDENT_DETAIL_INCLUDE = {
       title: true,
       description: true,
       sourceUrl: true,
-      storageKey: true,
       fileName: true,
       mimeType: true,
       fileSize: true,
@@ -810,7 +810,9 @@ export class IncidentsService {
           description: dto.description ?? null,
           sourceUrl: dto.sourceUrl ?? null,
           storageKey: null, // Clients cannot inject arbitrary vault storage keys; only uploadForUser writes files
-          fileName: dto.fileName ?? null,
+          fileName: dto.fileName
+            ? sanitizeEvidenceFilename(dto.fileName)
+            : null,
           mimeType: dto.mimeType ?? null,
           fileSize: dto.fileSize ?? null,
           sha256: dto.sha256 ?? null,
@@ -1049,7 +1051,10 @@ export class IncidentsService {
       suspiciousProfiles: Array.from(profileMap.values()).filter(
         (p): p is NonNullable<typeof p> => p !== null,
       ),
-      evidence: incident.evidence,
+      evidence: incident.evidence.map((ev) => ({
+        ...ev,
+        storageKey: null,
+      })),
       timelineEvents: incident.timelineEvents,
     };
   }

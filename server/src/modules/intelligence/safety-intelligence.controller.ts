@@ -20,8 +20,12 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common';
-import { AnalyzeSafetyTextDto } from './dto/analyze-safety-text.dto';
+import {
+  AnalyzeSafetyOptionsDto,
+  AnalyzeSafetyTextDto,
+} from './dto/analyze-safety-text.dto';
 import { ListSafetyAnalysesQueryDto } from './dto/list-safety-analyses.dto';
 import { SafetyAnalysisResponseDto } from './dto/safety-analysis-response.dto';
 import { SafetyIntelligenceService } from './safety-intelligence.service';
@@ -35,6 +39,7 @@ export class SafetyIntelligenceController {
   ) {}
 
   @Post('analyze-text')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -50,6 +55,7 @@ export class SafetyIntelligenceController {
   }
 
   @Post('analyze-report/:abuseReportId')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -61,7 +67,7 @@ export class SafetyIntelligenceController {
   analyzeReport(
     @CurrentUser('id') userId: string,
     @Param('abuseReportId', ParseUUIDPipe) abuseReportId: string,
-    @Body() dto?: Partial<AnalyzeSafetyTextDto>,
+    @Body() dto?: AnalyzeSafetyOptionsDto,
   ): Promise<SafetyAnalysisResponseDto> {
     return this.safetyIntelligenceService.analyzeAbuseReportForUser(
       userId,
@@ -71,6 +77,7 @@ export class SafetyIntelligenceController {
   }
 
   @Post('analyze-incident/:incidentId')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -82,7 +89,7 @@ export class SafetyIntelligenceController {
   analyzeIncident(
     @CurrentUser('id') userId: string,
     @Param('incidentId', ParseUUIDPipe) incidentId: string,
-    @Body() dto?: Partial<AnalyzeSafetyTextDto>,
+    @Body() dto?: AnalyzeSafetyOptionsDto,
   ): Promise<SafetyAnalysisResponseDto> {
     return this.safetyIntelligenceService.analyzeIncidentForUser(
       userId,
@@ -92,6 +99,7 @@ export class SafetyIntelligenceController {
   }
 
   @Post('analyze-evidence/:evidenceId')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -103,7 +111,7 @@ export class SafetyIntelligenceController {
   analyzeEvidence(
     @CurrentUser('id') userId: string,
     @Param('evidenceId', ParseUUIDPipe) evidenceId: string,
-    @Body() dto?: Partial<AnalyzeSafetyTextDto>,
+    @Body() dto?: AnalyzeSafetyOptionsDto,
   ): Promise<SafetyAnalysisResponseDto> {
     return this.safetyIntelligenceService.analyzeEvidenceForUser(
       userId,

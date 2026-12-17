@@ -15,6 +15,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common';
 import { RedactSensitiveTextResponseDto } from './dto/redact-text-response.dto';
 import { RedactSensitiveTextDto } from './dto/redact-text.dto';
@@ -29,6 +30,7 @@ export class PrivacyController {
   constructor(private readonly privacyService: PrivacyService) {}
 
   @Post('scan')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
@@ -54,6 +56,7 @@ export class PrivacyController {
   }
 
   @Post('scan-incident/:incidentId')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Scan all text in an incident case for sensitive PII/SPI',
@@ -73,6 +76,7 @@ export class PrivacyController {
   }
 
   @Post('redact')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:

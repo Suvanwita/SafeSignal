@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
 export class ListSafetyAnalysesQueryDto {
   @ApiPropertyOptional({ description: 'Filter by associated incident UUID' })
@@ -30,5 +30,6 @@ export class ListSafetyAnalysesQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   category?: string;
 }

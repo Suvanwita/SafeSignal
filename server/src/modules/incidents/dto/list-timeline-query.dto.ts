@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class ListTimelineQueryDto {
   @ApiPropertyOptional({
@@ -41,6 +41,7 @@ export class ListTimelineQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   eventType?: string;
 
   @ApiPropertyOptional({
@@ -48,5 +49,6 @@ export class ListTimelineQueryDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   search?: string;
 }

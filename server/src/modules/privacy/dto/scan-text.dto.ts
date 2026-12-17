@@ -2,11 +2,11 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayUnique,
   IsArray,
-  IsBoolean,
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
 } from 'class-validator';
 import {
@@ -63,6 +63,6 @@ export class ScanSensitiveTextDto {
     format: 'uuid',
   })
   @IsOptional()
-  @IsString()
+  @IsUUID('4', { message: 'Incident ID must be a valid UUID' })
   incidentId?: string;
 }

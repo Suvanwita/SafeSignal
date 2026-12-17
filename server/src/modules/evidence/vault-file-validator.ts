@@ -156,9 +156,11 @@ export function validateAndInspectEvidenceFile(
     }
 
     case '.pdf': {
+      const pdfHeader = file.buffer.subarray(0, 16).toString('latin1');
       if (
         file.buffer.length < PDF_MAGIC.length ||
-        !file.buffer.subarray(0, 5).equals(PDF_MAGIC)
+        !file.buffer.subarray(0, 5).equals(PDF_MAGIC) ||
+        !/^%PDF-[12]\.\d/.test(pdfHeader)
       ) {
         throw new BadRequestException({
           code: 'INVALID_FILE_SIGNATURE',
@@ -240,7 +242,7 @@ export function validateAndInspectEvidenceFile(
 
       const bufferStr = file.buffer.toString('latin1');
       const hasOpenXml =
-        bufferStr.includes('[Content_Types].xml') ||
+        bufferStr.includes('[Content_Types].xml') &&
         bufferStr.includes('word/');
 
       if (!hasOpenXml) {

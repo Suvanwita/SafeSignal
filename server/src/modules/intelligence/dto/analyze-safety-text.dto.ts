@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsNotEmpty,
@@ -10,7 +11,42 @@ import {
   MinLength,
 } from 'class-validator';
 
-export class AnalyzeSafetyTextDto {
+export class AnalyzeSafetyOptionsDto {
+  @ApiPropertyOptional({
+    description: 'Optional custom abusive keywords to include in analysis',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  customAbuseKeywords?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Optional custom threat keywords to include in analysis',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  customThreatKeywords?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Optional custom harassment keywords to include in analysis',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  customHarassmentKeywords?: string[];
+}
+
+export class AnalyzeSafetyTextDto extends AnalyzeSafetyOptionsDto {
   @ApiProperty({
     description: 'The raw text content or communication to analyze for safety threats',
     example:
@@ -51,31 +87,4 @@ export class AnalyzeSafetyTextDto {
   @IsOptional()
   @IsBoolean()
   persist?: boolean;
-
-  @ApiPropertyOptional({
-    description: 'Optional custom abusive keywords to include in analysis',
-    type: [String],
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  customAbuseKeywords?: string[];
-
-  @ApiPropertyOptional({
-    description: 'Optional custom threat keywords to include in analysis',
-    type: [String],
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  customThreatKeywords?: string[];
-
-  @ApiPropertyOptional({
-    description: 'Optional custom harassment keywords to include in analysis',
-    type: [String],
-  })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  customHarassmentKeywords?: string[];
 }
