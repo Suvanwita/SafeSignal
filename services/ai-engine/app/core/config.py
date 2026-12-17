@@ -52,6 +52,18 @@ class Settings(BaseSettings):
             "severe_toxicity": 0.45,
         }
     )
+    threat_hard_max_chars: int = Field(default=100_000, ge=1_000, le=500_000)
+    threat_max_chunks: int = Field(default=16, ge=1, le=64)
+    threat_default_threshold: float = Field(default=0.45, ge=0.05, le=0.95)
+    threat_indicator_thresholds: dict[str, float] = Field(
+        default_factory=lambda: {
+            "direct_threats": 0.45,
+            "conditional_threats": 0.45,
+            "violent_intent": 0.5,
+            "repeated_threats": 0.5,
+            "coercive_intimidation": 0.45,
+        }
+    )
     max_image_bytes: int = Field(default=15 * 1024 * 1024, ge=1024)
     max_image_pixels: int = Field(default=25_000_000, ge=100_000)
     cors_allow_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
