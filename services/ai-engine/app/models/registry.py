@@ -251,8 +251,37 @@ class ModelRegistry:
                 ],
                 supported_language="en",
             )
+            physical_address = PatternRecognizer(
+                supported_entity="PHYSICAL_ADDRESS",
+                patterns=[
+                    Pattern(
+                        name="street_or_building_address",
+                        regex=r"\b(?:\d{1,5}[A-Za-z/-]*\s+[A-Z0-9][A-Za-z0-9'.-]*(?:\s+[A-Z0-9][A-Za-z0-9'.-]*){0,3}\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Court|Ct|Way|Parkway|Pkwy|Marg|Nagar|Colony|Vihar|Layout|Enclave)\b|(?:Flat|Apt|Apartment|Suite|Ste|House|Plot|Block|Sector|Phase)\s*#?\s*[A-Za-z0-9-]{1,12})",
+                        score=0.72,
+                    ),
+                    Pattern(
+                        name="po_box_address",
+                        regex=r"\bP\.?\s*O\.?\s*Box\s+\d{1,8}\b",
+                        score=0.82,
+                    ),
+                ],
+                supported_language="en",
+            )
+            indian_pan = PatternRecognizer(
+                supported_entity="IN_PAN",
+                patterns=[
+                    Pattern(
+                        name="indian_pan_identifier",
+                        regex=r"\b[A-Z]{5}\d{4}[A-Z]\b",
+                        score=0.8,
+                    )
+                ],
+                supported_language="en",
+            )
             analyzer.registry.add_recognizer(indian_phone)
             analyzer.registry.add_recognizer(indian_pin)
+            analyzer.registry.add_recognizer(physical_address)
+            analyzer.registry.add_recognizer(indian_pan)
 
             self.pii_analyzer = analyzer
             self.pii_anonymizer = AnonymizerEngine()

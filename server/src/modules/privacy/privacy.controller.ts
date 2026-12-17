@@ -17,6 +17,10 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common';
+import {
+  AnalyzePrivacyDto,
+  type IntelligentPrivacyResponse,
+} from './dto/intelligent-privacy.dto';
 import { RedactSensitiveTextResponseDto } from './dto/redact-text-response.dto';
 import { RedactSensitiveTextDto } from './dto/redact-text.dto';
 import { ScanSensitiveTextResponseDto } from './dto/scan-text-response.dto';
@@ -97,5 +101,27 @@ export class PrivacyController {
     @Body() dto: RedactSensitiveTextDto,
   ): Promise<RedactSensitiveTextResponseDto> {
     return this.privacyService.redactText(dto);
+  }
+
+  @Post('analyze')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Intelligent Presidio/spaCy/OCR privacy analysis with reviewable redaction suggestions',
+    description:
+      'Detects sensitive personal entities from text and/or Evidence Vault screenshots/documents via local AI Engine /analyze/privacy (with in-memory fallback). Never overwrites original evidence and never sends private content to external APIs.',
+  })
+  @ApiOkResponse({
+    description:
+      'Entities with categories, scores, character offsets, reviewable redaction suggestions, and imperfection notice',
+  })
+  @ApiBadRequestResponse({ description: 'Invalid input or missing source content' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required' })
+  analyzeIntelligent(
+    @CurrentUser('id') userId: string,
+    @Body() dto: AnalyzePrivacyDto,
+  ): Promise<IntelligentPrivacyResponse> {
+    return this.privacyService.analyzeIntelligent(dto, userId);
   }
 }

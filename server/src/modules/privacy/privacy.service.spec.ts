@@ -176,4 +176,75 @@ describe('PrivacyService', () => {
       expect(res.redactionCount).toBe(1);
     });
   });
+
+  describe('analyzeIntelligent (Presidio/OCR/reviewable redactions fallback)', () => {
+    it('detects sensitive identifiers, respects user-excluded entity reviews, and guarantees no evidence mutation or external API calls', async () => {
+      const text =
+        'Reach victim@example.org or +91 98765 43210; case tag CASE-4021.';
+
+      const initial = await service.analyzeIntelligent(
+        {
+          text,
+          customIdentifiers: ['CASE-4021'],
+        },
+        'user-1',
+      );
+
+      expect(initial.hasPii).toBe(true);
+      expect(initial.totalEntities).toBe(3);
+      expect(initial.originalEvidenceModified).toBe(false);
+      expect(initial.externalApiUsed).toBe(false);
+      expect(initial.imperfectionNotice.toLowerCase()).toContain('imperfect');
+
+      const emailEntity = initial.entities.find(
+        (e) => e.category === 'EMAIL',
+      );
+      expect(emailEntity).toBeDefined();
+
+      const reviewed = await service.analyzeIntelligent(
+        {
+          text,
+          customIdentifiers: ['CASE-4021'],
+          excludedEntityIds: [emailEntity!.id],
+          strategy: 'FULL_MASK',
+        },
+        'user-1',
+      );
+
+      expect(reviewed.redactionCount).toBe(2);
+      expect(reviewed.redactedText).toContain('victim@example.org');
+      expect(reviewed.redactedText).not.toContain('98765');
+      expect(reviewed.redactedText).not.toContain('CASE-4021');
+    });
+
+    it('reads OCR/extracted text from Evidence Vault without modifying original evidence', async () => {
+      const evidenceServiceMock = {
+        analyzeContentForUser: jest.fn().mockResolvedValue({
+          evidenceId: 'ev-999',
+          fullText: 'Screenshot text: call +91 98765 43210 urgently.',
+        }),
+      };
+
+      const integratedService = new PrivacyService(
+        prismaMock,
+        evidenceServiceMock as never,
+      );
+
+      const res = await integratedService.analyzeIntelligent(
+        {
+          evidenceId: 'ev-999',
+        },
+        'user-1',
+      );
+
+      expect(evidenceServiceMock.analyzeContentForUser).toHaveBeenCalledWith(
+        'user-1',
+        'ev-999',
+      );
+      expect(res.sourceKind).toBe('ocr_image');
+      expect(res.hasPii).toBe(true);
+      expect(res.originalEvidenceModified).toBe(false);
+      expect(res.redactedText).not.toContain('98765');
+    });
+  });
 });

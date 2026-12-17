@@ -157,6 +157,9 @@ export function PrivacyScannerView({ user }: PrivacyScannerViewProps) {
   const [isScanning, setIsScanning] = React.useState<boolean>(false);
   const [scanResult, setScanResult] =
     React.useState<ScanSensitiveTextResponse | null>(null);
+  const [excludedIndices, setExcludedIndices] = React.useState<Set<number>>(
+    () => new Set(),
+  );
 
   // Redaction State
   const [isRedacting, setIsRedacting] = React.useState<boolean>(false);
@@ -281,6 +284,7 @@ export function PrivacyScannerView({ user }: PrivacyScannerViewProps) {
         minConfidence,
       });
       setScanResult(result);
+      setExcludedIndices(new Set());
       // If we previously had a redaction, keep or reset
       if (result.hasSensitiveData) {
         notify.verified(
@@ -338,6 +342,40 @@ export function PrivacyScannerView({ user }: PrivacyScannerViewProps) {
     } finally {
       setIsRedacting(false);
     }
+  }
+
+  function toggleDetectionReview(index: number) {
+    setExcludedIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) {
+        next.delete(index);
+      } else {
+        next.add(index);
+      }
+      return next;
+    });
+  }
+
+  function buildReviewedRedactedText(): string {
+    if (!scanResult) return inputText;
+    const active = scanResult.detections
+      .map((det, idx) => ({ det, idx }))
+      .filter(({ idx }) => !excludedIndices.has(idx))
+      .sort((a, b) => b.det.start - a.det.start);
+
+    let out = inputText;
+    for (const { det } of active) {
+      const replacement =
+        strategy === 'FULL_MASK'
+          ? '*'.repeat(Math.max(3, det.text.length))
+          : strategy === 'CUSTOM'
+            ? customPlaceholder || '[CONFIDENTIAL]'
+            : strategy === 'REMOVE'
+              ? ''
+              : `[REDACTED_${det.category}]`;
+      out = out.slice(0, det.start) + replacement + out.slice(det.end);
+    }
+    return out;
   }
 
   // Copy redacted text to clipboard
@@ -1090,22 +1128,30 @@ export function PrivacyScannerView({ user }: PrivacyScannerViewProps) {
               <Card className="border-slate-200">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold text-slate-900">
-                    Detailed Detection Breakdown
+                    Detailed Detection Breakdown &amp; Redaction Review
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500">
-                    Comprehensive audit log of flagged entities, offset intervals, and pattern rules.
+                    Automated PII detection is imperfect (false positives or missed spans can occur). Toggle each entity below to approve or skip individual redactions before copying or exporting.
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-3">
+                  <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                    <span>
+                      Automated NLP and pattern detection is advisory and imperfect. Original text and evidence are never overwritten, and content is processed locally without external APIs.
+                    </span>
+                  </div>
                   {scanResult.detections.length === 0 ? (
                     <EmptyState
                       title="No sensitive items detected"
                       description="No entities matching the active criteria were identified in the scanned text."
                     />
                   ) : (
+                    <>
                     <Table>
                       <TableHeader>
                         <TableRow>
+                          <TableHead>Redact?</TableHead>
                           <TableHead>Matched Entity</TableHead>
                           <TableHead>Category</TableHead>
                           <TableHead>Offsets</TableHead>
@@ -1117,8 +1163,18 @@ export function PrivacyScannerView({ user }: PrivacyScannerViewProps) {
                       <TableBody>
                         {scanResult.detections.map((item, idx) => {
                           const style = getCategoryHighlightStyle(item.category);
+                          const isApproved = !excludedIndices.has(idx);
                           return (
                             <TableRow key={`audit-${idx}`}>
+                              <TableCell>
+                                <input
+                                  type="checkbox"
+                                  checked={isApproved}
+                                  onChange={() => toggleDetectionReview(idx)}
+                                  aria-label={`Include detection ${item.text} in redaction`}
+                                  className="h-4 w-4 rounded border-slate-300 text-slate-900"
+                                />
+                              </TableCell>
                               <TableCell className="font-mono text-xs font-medium text-slate-900">
                                 <span
                                   className={`rounded px-1.5 py-0.5 ${style.badgeClass}`}
@@ -1161,6 +1217,17 @@ export function PrivacyScannerView({ user }: PrivacyScannerViewProps) {
                         })}
                       </TableBody>
                     </Table>
+                    {excludedIndices.size > 0 && (
+                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs font-semibold text-slate-800">
+                          Reviewed Redacted Preview ({scanResult.detections.length - excludedIndices.size} of {scanResult.detections.length} selected)
+                        </p>
+                        <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-slate-700">
+                          {buildReviewedRedactedText()}
+                        </pre>
+                      </div>
+                    )}
+                    </>
                   )}
                 </CardContent>
               </Card>
